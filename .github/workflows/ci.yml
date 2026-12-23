@@ -35,3 +35,13 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --detach --wait api
+      - run: curl --fail --silent --show-error http://localhost:3000/health/ready
+      - if: failure()
+        run: docker compose logs

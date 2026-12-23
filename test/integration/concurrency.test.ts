@@ -1,0 +1,91 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { createPool } from '../../src/adapters/postgres/pool.ts';
+import { getAccount } from '../../src/application/queries.ts';
+import { reverseTransfer } from '../../src/application/transfers.ts';
+import { appUrl } from '../database.ts';
+import { fundedAccount, ledgerOn, pay } from '../support.ts';
+
+// Every request queues for a connection at once, so waiting for one must not time out here.
+const pool = createPool(appUrl, { max: 30, acquireTimeoutMs: 30_000, lockTimeoutMs: 30_000 });
+const ledger = ledgerOn(pool);
+const { reader, transactions } = ledger;
+afterAll(() => pool.end());
+
+const balanceOf = async (id: string) => (await getAccount(reader, id)).balance.amount;
+
+/** Compares each stored balance with the sum of the entries behind it. */
+async function accountsThatDrifted(ids: string[]): Promise<string[]> {
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT a.id FROM accounts a LEFT JOIN entries e ON e.account_id = a.id
+     WHERE a.id = ANY ($1::uuid[])
+     GROUP BY a.id HAVING a.balance <> coalesce(sum(e.amount), 0)`,
+    [ids],
+  );
+  return rows.map((row) => row.id);
+}
+
+describe('concurrent transfers', () => {
+  it('never lets an account spend the same money twice', async () => {
+    const ana = await fundedAccount(ledger, 1_000n);
+    const bruno = await fundedAccount(ledger, 0n);
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 200 }, () => pay(transactions, { from: ana, to: bruno, amount: 100n })),
+    );
+
+    const refused = results.filter((result) => result.status === 'rejected');
+    expect(refused).toHaveLength(190);
+    for (const { reason } of refused) expect(reason).toMatchObject({ code: 'insufficient_funds' });
+    expect([await balanceOf(ana), await balanceOf(bruno)]).toEqual([0n, 1_000n]);
+  });
+
+  it('keeps every balance exact across thousands of transfers in all directions', async () => {
+    const accounts = await Promise.all(Array.from({ length: 6 }, () => fundedAccount(ledger, 50_000n)));
+
+    // Opposite directions between the same pairs are what would deadlock without a fixed lock order.
+    const results = await Promise.allSettled(
+      Array.from({ length: 3_000 }, (_, i) => {
+        const from = i % 6;
+        const to = (from + 1 + (Math.floor(i / 6) % 5)) % 6;
+        return pay(transactions, {
+          from: accounts[from] as string,
+          to: accounts[to] as string,
+          amount: BigInt((i % 97) + 1),
+        });
+      }),
+    );
+
+    expect(results.filter((result) => result.status === 'rejected')).toEqual([]);
+    const balances = await Promise.all(accounts.map(balanceOf));
+    expect(balances.reduce((sum, balance) => sum + balance, 0n)).toBe(300_000n);
+    expect(await accountsThatDrifted(accounts)).toEqual([]);
+  });
+
+  it('moves money once when the same request arrives 50 times together', async () => {
+    const ana = await fundedAccount(ledger, 1_000n);
+    const bruno = await fundedAccount(ledger, 0n);
+    const key = randomUUID();
+
+    const results = await Promise.all(
+      Array.from({ length: 50 }, () => pay(transactions, { from: ana, to: bruno, amount: 100n, key })),
+    );
+
+    expect(new Set(results.map(({ transfer }) => transfer.id)).size).toBe(1);
+    expect(results.filter(({ replayed }) => !replayed)).toHaveLength(1);
+    expect(await balanceOf(bruno)).toBe(100n);
+  });
+
+  it('reverses once when the reversal is asked for 20 times together', async () => {
+    const ana = await fundedAccount(ledger, 1_000n);
+    const bruno = await fundedAccount(ledger, 0n);
+    const { transfer } = await pay(transactions, { from: ana, to: bruno, amount: 400n });
+
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => reverseTransfer(transactions, transfer.id)),
+    );
+
+    expect(results.filter(({ replayed }) => !replayed)).toHaveLength(1);
+    expect([await balanceOf(ana), await balanceOf(bruno)]).toEqual([1_000n, 0n]);
+  });
+});

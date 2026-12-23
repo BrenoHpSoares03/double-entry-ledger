@@ -9,6 +9,7 @@ const ALLOWED: Record<string, string[]> = {
   domain: ['domain'],
   application: ['domain', 'application', 'node:crypto'],
   'adapters/postgres': ['domain', 'application', 'adapters/postgres', 'pg', 'node:fs/promises'],
+  'adapters/http': ['domain', 'application', 'adapters/http', 'fastify', 'zod'],
 };
 
 function importsOf(file: string): string[] {
