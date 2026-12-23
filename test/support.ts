@@ -3,18 +3,22 @@ import { PostgresAccountRegistry } from '../src/adapters/postgres/account-regist
 import { PostgresLedgerReader } from '../src/adapters/postgres/ledger-reader.ts';
 import { LockingTransactions } from '../src/adapters/postgres/locking-transactions.ts';
 import type { Pool } from '../src/adapters/postgres/pool.ts';
-import type { TransactionRunner } from '../src/application/ports.ts';
+import type { AccountRegistry, LedgerReader, TransactionRunner } from '../src/application/ports.ts';
 import { createTransfer } from '../src/application/transfers.ts';
 
-export function ledgerOn(pool: Pool) {
+export type Ledger = {
+  accounts: AccountRegistry;
+  reader: LedgerReader;
+  transactions: TransactionRunner;
+};
+
+export function ledgerOn(pool: Pool): Ledger {
   return {
     accounts: new PostgresAccountRegistry(pool),
     reader: new PostgresLedgerReader(pool),
     transactions: new LockingTransactions(pool),
   };
 }
-
-export type Ledger = ReturnType<typeof ledgerOn>;
 
 export function pay(
   transactions: TransactionRunner,

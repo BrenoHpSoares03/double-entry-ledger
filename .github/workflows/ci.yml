@@ -34,14 +34,20 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run test:unit
+      - run: npm run test:coverage
 
-  container:
+  e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - run: docker compose up --build --detach --wait api
-      - run: curl --fail --silent --show-error http://localhost:3000/health/ready
+      - run: npm run test:e2e
       - if: failure()
         run: docker compose logs

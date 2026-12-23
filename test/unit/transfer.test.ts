@@ -74,6 +74,10 @@ describe('applyEntries', () => {
     );
   });
 
+  it('changes nothing when there are no entries', () => {
+    expect(applyEntries([], new Map()).size).toBe(0);
+  });
+
   it('lets an account spend down to exactly zero', () => {
     const after = applyEntries(move(100n), byId(account('ana', 100n), account('bruno', 0n)));
     expect(after.get('ana')?.amount).toBe(0n);

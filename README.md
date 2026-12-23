@@ -62,8 +62,20 @@ cp .env.example .env
 docker compose up --detach postgres
 npm run migrate
 npm run dev
-npm test
 ```
+
+## Test
+
+| Command                 | What it runs                                                                  | Needs                                     |
+| ----------------------- | ----------------------------------------------------------------------------- | ----------------------------------------- |
+| `npm run test:unit`     | Rules, use cases and HTTP answers on an in-memory ledger                      | Nothing                                   |
+| `npm test`              | The unit tests, and the same specs plus concurrency and outages on PostgreSQL | `docker compose up -d postgres`           |
+| `npm run test:coverage` | The same as `npm test`, with coverage                                         | `docker compose up -d postgres`           |
+| `npm run test:e2e`      | A client's journey through the running containers, over HTTP only             | `docker compose up --build -d --wait api` |
+
+The build fails when unit tests alone cover less than 100% of the domain and use cases, or when all tests cover less
+than 95% of the code. The in-memory ledger and PostgreSQL pass [the same specs](test/specs), so the fast tests
+do not drift from the real database.
 
 ## Not included
 
