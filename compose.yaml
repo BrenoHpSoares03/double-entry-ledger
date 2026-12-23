@@ -16,5 +16,29 @@ services:
       interval: 2s
       retries: 15
 
+  migrate:
+    build: .
+    command: ["node", "src/migrate.ts"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledger
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: .
+    init: true
+    environment:
+      DATABASE_URL: postgres://ledger_app:ledger_app@postgres:5432/ledger
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health/ready"]
+      interval: 5s
+      retries: 5
+
 volumes:
   postgres-data:
