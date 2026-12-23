@@ -10,9 +10,9 @@ const BATCH_SIZE = 500;
 
 const config = relayConfig();
 const logger = new ConsoleLogger('Relay', { json: true });
-const pool = createPool(config.databaseUrl, { max: 2 });
+const pool = createPool(config.databaseUrl, { ca: config.databaseCa, max: 2 });
 const outbox = new PostgresOutbox(pool);
-const publisher = new KafkaPublisher(config.brokers, TOPICS);
+const publisher = new KafkaPublisher(config.kafka, TOPICS);
 const stop = new AbortController();
 
 pool.on('error', (error) => logger.error(error));

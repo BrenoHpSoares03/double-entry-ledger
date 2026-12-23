@@ -10,7 +10,7 @@ import { SerializableTransactions } from './adapters/postgres/serializable-trans
 import { serverConfig } from './config.ts';
 
 const config = serverConfig();
-const pool = createPool(config.databaseUrl);
+const pool = createPool(config.databaseUrl, { ca: config.databaseCa });
 const metrics = new ApiMetrics(pool);
 const transactions =
   config.concurrency === 'serializable'

@@ -1,18 +1,19 @@
 import { Producer, stringSerializers } from '@platformatic/kafka';
 import type { EventMessage } from '../../application/events.ts';
 import type { EventPublisher } from '../../application/ports.ts';
+import type { KafkaConnection } from './topics.ts';
 
 type StringProducer = Producer<string, string, string, string>;
 
 export class KafkaPublisher implements EventPublisher {
-  readonly #brokers: string[];
+  readonly #connection: KafkaConnection;
   readonly #topics: Record<string, string>;
   readonly #deadlineMs: number;
   #producer: StringProducer | undefined;
 
   /** `topics` has the topic of each type of event. */
-  constructor(brokers: string[], topics: Record<string, string>, { deadlineMs = 5_000 } = {}) {
-    this.#brokers = brokers;
+  constructor(connection: KafkaConnection, topics: Record<string, string>, { deadlineMs = 5_000 } = {}) {
+    this.#connection = connection;
     this.#topics = topics;
     this.#deadlineMs = deadlineMs;
   }
@@ -59,7 +60,8 @@ export class KafkaPublisher implements EventPublisher {
   #connect(): StringProducer {
     return new Producer({
       clientId: 'double-entry-ledger',
-      bootstrapBrokers: this.#brokers,
+      bootstrapBrokers: this.#connection.brokers,
+      ...(this.#connection.tls && { tls: {} }),
       serializers: stringSerializers,
       // Wait for every in-sync replica, and let the broker drop a batch that the client had to resend.
       acks: -1,

@@ -5,6 +5,7 @@ import { KafkaPublisher } from '../../src/adapters/kafka/kafka-publisher.ts';
 import { KafkaPublishedBlocks } from '../../src/adapters/kafka/published-blocks.ts';
 
 const brokers = (process.env.TEST_KAFKA_BROKERS ?? 'localhost:9092').split(',');
+const kafka = { brokers, tls: false };
 
 it('delivers events to Kafka with their key, id and content', async () => {
   const topic = `test-${randomUUID()}`;
@@ -17,7 +18,7 @@ it('delivers events to Kafka with their key, id and content', async () => {
     payload: { version: 1, amount: `${i}` },
   }));
 
-  const publisher = new KafkaPublisher(brokers, { TransferPosted: topic });
+  const publisher = new KafkaPublisher(kafka, { TransferPosted: topic });
   await publisher.publish(events);
   await publisher.close();
 
@@ -42,14 +43,18 @@ it('delivers events to Kafka with their key, id and content', async () => {
 });
 
 it('rejects when Kafka cannot be reached, so the events stay in the outbox', async () => {
-  const publisher = new KafkaPublisher(['127.0.0.1:1'], { TransferPosted: 'nowhere' }, { deadlineMs: 300 });
+  const publisher = new KafkaPublisher(
+    { brokers: ['127.0.0.1:1'], tls: false },
+    { TransferPosted: 'nowhere' },
+    { deadlineMs: 300 },
+  );
   const event = { id: randomUUID(), type: 'TransferPosted', key: 'x', payload: {} };
   await expect(publisher.publish([event])).rejects.toThrow();
   await publisher.close();
 });
 
 it('refuses an event that has no topic', async () => {
-  const publisher = new KafkaPublisher(brokers, {});
+  const publisher = new KafkaPublisher(kafka, {});
   const event = { id: randomUUID(), type: 'Unknown', key: 'x', payload: {} };
   await expect(publisher.publish([event])).rejects.toThrow('No topic for events of type Unknown');
   await publisher.close();
@@ -59,10 +64,10 @@ it('reads published block hashes, and trusts the first one of each block', async
   const topic = `test-${randomUUID()}`;
   const admin = new Admin({ clientId: 'test', bootstrapBrokers: brokers });
   await admin.createTopics({ topics: [topic], partitions: 1, replicas: 1 });
-  const published = new KafkaPublishedBlocks(brokers, topic);
+  const published = new KafkaPublishedBlocks(kafka, topic);
   expect(await published.hashesByHeight()).toEqual(new Map());
 
-  const publisher = new KafkaPublisher(brokers, { BlockSealed: topic });
+  const publisher = new KafkaPublisher(kafka, { BlockSealed: topic });
   const sealed = (height: number, hash: string) => ({
     id: randomUUID(),
     type: 'BlockSealed',
@@ -80,4 +85,15 @@ it('reads published block hashes, and trusts the first one of each block', async
   );
   await admin.deleteTopics({ topics: [topic] });
   await admin.close();
+});
+
+it('does not fall back to an open connection when it was told to encrypt', async () => {
+  const publisher = new KafkaPublisher(
+    { brokers, tls: true },
+    { TransferPosted: 'any' },
+    { deadlineMs: 500 },
+  );
+  const event = { id: randomUUID(), type: 'TransferPosted', key: 'x', payload: {} };
+  await expect(publisher.publish([event])).rejects.toThrow();
+  await expect(new KafkaPublishedBlocks({ brokers, tls: true }, 'any').hashesByHeight()).rejects.toThrow();
 });

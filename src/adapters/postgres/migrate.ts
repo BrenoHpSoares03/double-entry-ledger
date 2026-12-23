@@ -1,4 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
+import pg from 'pg';
 import { type Pool, withTransaction } from './pool.ts';
 
 const MIGRATIONS = new URL('../../../migrations/', import.meta.url);
@@ -21,4 +22,12 @@ export async function migrate(pool: Pool): Promise<string[]> {
     }
     return pending;
   });
+}
+
+/** The migrations create the users without a password. This lets each one log in with its own. */
+export async function setPasswords(pool: Pool, passwords: Record<string, string>): Promise<void> {
+  for (const [user, password] of Object.entries(passwords)) {
+    // ALTER ROLE takes no parameters, so both values are escaped instead.
+    await pool.query(`ALTER ROLE ${pg.escapeIdentifier(user)} LOGIN PASSWORD ${pg.escapeLiteral(password)}`);
+  }
 }

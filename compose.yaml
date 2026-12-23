@@ -9,7 +9,6 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./docker/create-roles.sql:/docker-entrypoint-initdb.d/create-roles.sql:ro
     healthcheck:
       # Over TCP, because the image also starts a temporary server on the socket while it sets up.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ledger"]
@@ -21,6 +20,9 @@ services:
     command: ["node", "dist/migrate.js"]
     environment:
       MIGRATION_DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledger
+      ROLE_PASSWORDS: >-
+        {"ledger_app": "ledger_app", "ledger_relay": "ledger_relay",
+        "ledger_sealer": "ledger_sealer", "ledger_monitor": "ledger_monitor"}
     depends_on:
       postgres:
         condition: service_healthy

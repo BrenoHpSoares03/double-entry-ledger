@@ -7,8 +7,9 @@ import { sealerConfig } from './config.ts';
 
 const BLOCK_SIZE = 1_000;
 
+const { databaseUrl, databaseCa } = sealerConfig();
 const logger = new ConsoleLogger('Sealer', { json: true });
-const pool = createPool(sealerConfig().databaseUrl, { max: 1 });
+const pool = createPool(databaseUrl, { ca: databaseCa, max: 1 });
 const chain = new PostgresChainWriter(pool);
 const stop = new AbortController();
 

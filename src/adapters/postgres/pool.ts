@@ -3,7 +3,9 @@ import pg from 'pg';
 export type Pool = pg.Pool;
 export type Client = pg.PoolClient;
 
-export type PoolLimits = {
+export type PoolOptions = {
+  /** The authority that signed the server's certificate. With it, the connection must be encrypted. */
+  ca?: string | undefined;
   max: number;
   /** How long a request may wait for a free connection. */
   acquireTimeoutMs: number;
@@ -11,17 +13,21 @@ export type PoolLimits = {
   statementTimeoutMs: number;
 };
 
-const DEFAULTS: PoolLimits = {
+const DEFAULTS = {
   max: 20,
   acquireTimeoutMs: 2_000,
   lockTimeoutMs: 3_000,
   statementTimeoutMs: 5_000,
 };
 
-export function createPool(connectionString: string, limits: Partial<PoolLimits> = {}): Pool {
-  const { max, acquireTimeoutMs, lockTimeoutMs, statementTimeoutMs } = { ...DEFAULTS, ...limits };
+export function createPool(connectionString: string, options: Partial<PoolOptions> = {}): Pool {
+  const { ca, max, acquireTimeoutMs, lockTimeoutMs, statementTimeoutMs }: PoolOptions = {
+    ...DEFAULTS,
+    ...options,
+  };
   return new pg.Pool({
     connectionString,
+    ...(ca && { ssl: { ca } }),
     max,
     connectionTimeoutMillis: acquireTimeoutMs,
     lock_timeout: lockTimeoutMs,

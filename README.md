@@ -119,10 +119,27 @@ NestJS serves the HTTP adapter, and [stays out of the rules](docs/adr/0005-nestj
 `src/relay.ts` the process that publishes events, `src/sealer.ts` the one that seals blocks, and `src/monitor.ts` the one
 that checks the books.
 
+## Infrastructure
+
+`infra/local` creates the same containers with Terraform:
+
+```sh
+terraform -chdir=infra/local init
+terraform -chdir=infra/local apply
+```
+
+`infra/aws` is a design for AWS: ECS, RDS, MSK and nothing reachable from the internet. CI validates it, scans it and
+tests it, but [it was never deployed](docs/adr/0010-terraform-local-first.md). Its tests need no AWS account:
+
+```sh
+terraform -chdir=infra/aws init
+terraform -chdir=infra/aws test
+```
+
 ## Develop
 
 Needs Node.js 22.18 or newer. `npm run dev` compiles to `dist` and restarts the API on every change.
-After `npm run build`, `npm run relay` publishes events `npm run sealer` seals blocks and `npm run monitor` checks
+After `npm run build`, `npm run relay` publishes events, `npm run sealer` seals blocks and `npm run monitor` checks
 the books.
 
 ```sh

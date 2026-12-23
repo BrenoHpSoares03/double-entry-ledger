@@ -55,3 +55,32 @@ jobs:
       - run: npm run test:e2e
       - if: failure()
         run: docker compose logs
+
+  infrastructure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive infra
+      - run: pipx run checkov==3.4.16 --directory infra --framework terraform --quiet --compact --skip-download
+
+      # The AWS design is planned against an imitation of AWS. This job has no credentials.
+      - run: terraform -chdir=infra/aws init -input=false -lockfile=readonly
+      - run: terraform -chdir=infra/aws validate
+      - run: terraform -chdir=infra/aws test
+
+      # The local environment is created for real, and has to match its description right after.
+      - run: terraform -chdir=infra/local init -input=false -lockfile=readonly
+      - run: terraform -chdir=infra/local apply -input=false -auto-approve
+      - run: terraform -chdir=infra/local plan -input=false -detailed-exitcode
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:e2e -- ledger
+      - run: terraform -chdir=infra/local destroy -input=false -auto-approve
