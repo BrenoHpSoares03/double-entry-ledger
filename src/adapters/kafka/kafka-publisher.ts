@@ -1,0 +1,62 @@
+import { Producer, stringSerializers } from '@platformatic/kafka';
+import type { EventMessage } from '../../application/events.ts';
+import type { EventPublisher } from '../../application/ports.ts';
+
+type StringProducer = Producer<string, string, string, string>;
+
+export class KafkaPublisher implements EventPublisher {
+  readonly #brokers: string[];
+  readonly #topic: string;
+  readonly #deadlineMs: number;
+  #producer: StringProducer | undefined;
+
+  constructor(brokers: string[], topic: string, { deadlineMs = 5_000 } = {}) {
+    this.#brokers = brokers;
+    this.#topic = topic;
+    this.#deadlineMs = deadlineMs;
+  }
+
+  /** Resolves only when Kafka has confirmed every event. */
+  async publish(events: EventMessage[]): Promise<void> {
+    this.#producer ??= this.#connect();
+    const producer = this.#producer;
+    const messages = events.map(({ id, type, key, payload }) => ({
+      topic: this.#topic,
+      key,
+      value: JSON.stringify(payload),
+      headers: { id, type },
+    }));
+
+    // With no broker to reach, the client can wait forever, and the outbox holds a transaction open meanwhile.
+    const deadline = Promise.withResolvers<never>();
+    const timer = setTimeout(
+      () => deadline.reject(new Error(`Kafka did not confirm within ${this.#deadlineMs} ms`)),
+      this.#deadlineMs,
+    );
+    try {
+      await Promise.race([producer.send({ messages }), deadline.promise]);
+    } catch (error) {
+      // Its connections and sequence numbers are in doubt now, so the next attempt starts with a new one.
+      this.#producer = undefined;
+      producer.close(true).catch(() => {});
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.#producer?.close();
+  }
+
+  #connect(): StringProducer {
+    return new Producer({
+      clientId: 'double-entry-ledger',
+      bootstrapBrokers: this.#brokers,
+      serializers: stringSerializers,
+      // Wait for every in-sync replica, and let the broker drop a batch that the client had to resend.
+      acks: -1,
+      idempotent: true,
+    });
+  }
+}

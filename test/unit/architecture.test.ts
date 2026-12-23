@@ -7,7 +7,8 @@ const SOURCE = path.resolve(import.meta.dirname, '../../src');
 /** What each layer may import. Dependencies point inwards, towards the domain. */
 const ALLOWED: Record<string, string[]> = {
   domain: ['domain'],
-  application: ['domain', 'application', 'node:crypto'],
+  application: ['domain', 'application', 'node:crypto', 'node:timers/promises'],
+  'adapters/kafka': ['application', 'adapters/kafka', '@platformatic/kafka'],
   'adapters/postgres': [
     'domain',
     'application',

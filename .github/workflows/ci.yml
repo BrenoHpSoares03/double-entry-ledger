@@ -24,6 +24,9 @@ jobs:
           --health-cmd "pg_isready -h 127.0.0.1 -U ledger"
           --health-interval 2s
           --health-retries 15
+      kafka:
+        image: apache/kafka:4.1.1
+        ports: ["9092:9092"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,7 +51,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: docker compose up --build --detach --wait api
+      - run: docker compose up --build --detach --wait api relay
       - run: npm run test:e2e
       - if: failure()
         run: docker compose logs

@@ -35,6 +35,31 @@ Amounts are strings of minor units, such as cents, because JSON numbers lose pre
 | `POST /transfers/:id/reversal`             | Undoes a transfer with a new one                                   |
 | `GET /health/live`, `GET /health/ready`    | Tells whether the process is up, and whether it can serve requests |
 
+## Events
+
+Every transfer is announced on the Kafka topic `ledger.transfers`, at `localhost:9092`:
+
+```json
+{
+  "id": "<event id>",
+  "type": "TransferPosted",
+  "version": 1,
+  "occurredAt": "2026-12-23T12:00:00.000Z",
+  "data": {
+    "transferId": "<transfer id>",
+    "description": "Deposit",
+    "reversesId": null,
+    "currency": "BRL",
+    "entries": [
+      { "accountId": "<bank id>", "amount": "-10000" },
+      { "accountId": "<customer id>", "amount": "10000" }
+    ]
+  }
+}
+```
+
+An event can arrive more than once and out of order, so consumers must ignore an `id` they have already processed.
+
 ## What can go wrong, and what stops it
 
 | Situation                               | Defence                                                                                                | Test                                                |
@@ -46,6 +71,8 @@ Amounts are strings of minor units, such as cents, because JSON numbers lose pre
 | Someone edits the history               | Triggers, and a database user without that permission                                                  | [database](test/integration/database.test.ts)       |
 | The connection drops halfway            | Everything is one transaction, so nothing remains                                                      | [outages](test/integration/outages.test.ts)         |
 | The database is slow or full            | Bounded waits, then a 503 that is safe to retry                                                        | [outages](test/integration/outages.test.ts)         |
+| Kafka is down                           | Events wait in [an outbox](docs/adr/0006-events-through-an-outbox.md), and transfers go on             | [events](test/e2e/events.test.ts)                   |
+| The relay dies after publishing         | The event is sent again with the same id                                                               | [outbox](test/integration/outbox.test.ts)           |
 
 Account locks are the default. Serializable isolation is also implemented, passes the same tests, and
 [was measured against them](docs/adr/0004-account-locks-by-default.md).
@@ -53,29 +80,31 @@ Account locks are the default. Serializable isolation is also implemented, passe
 ## How it is organised
 
 `src/domain` has the rules, `src/application` the use cases, and `src/adapters` everything that talks to
-PostgreSQL or HTTP. Dependencies [point inwards](docs/adr/0001-one-service-with-ports.md), and a test enforces it.
-NestJS serves the HTTP adapter, and [stays out of the rules](docs/adr/0005-nestjs-at-the-edge-only.md).
+PostgreSQL, Kafka or HTTP. Dependencies [point inwards](docs/adr/0001-one-service-with-ports.md), and a test enforces it.
+NestJS serves the HTTP adapter, and [stays out of the rules](docs/adr/0005-nestjs-at-the-edge-only.md). `src/server.ts` starts the API
+and `src/relay.ts` starts the process that publishes events.
 
 ## Develop
 
 Needs Node.js 22.18 or newer. `npm run dev` compiles to `dist` and restarts the API on every change.
+`npm run build && npm run relay` publishes events.
 
 ```sh
 npm ci
 cp .env.example .env
-docker compose up --detach postgres
+docker compose up --detach postgres create-topic
 npm run migrate
 npm run dev
 ```
 
 ## Test
 
-| Command                 | What it runs                                                                  | Needs                                     |
-| ----------------------- | ----------------------------------------------------------------------------- | ----------------------------------------- |
-| `npm run test:unit`     | Rules, use cases and HTTP answers on an in-memory ledger                      | Nothing                                   |
-| `npm test`              | The unit tests, and the same specs plus concurrency and outages on PostgreSQL | `docker compose up -d postgres`           |
-| `npm run test:coverage` | The same as `npm test`, with coverage                                         | `docker compose up -d postgres`           |
-| `npm run test:e2e`      | A client's journey through the running containers, over HTTP only             | `docker compose up --build -d --wait api` |
+| Command                 | What it runs                                                                                     | Needs                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `npm run test:unit`     | Rules, use cases and HTTP answers on an in-memory ledger                                         | Nothing                                         |
+| `npm test`              | The unit tests, and the same specs plus concurrency, outages and Kafka                           | `docker compose up -d --wait postgres kafka`    |
+| `npm run test:coverage` | The same as `npm test`, with coverage                                                            | `docker compose up -d --wait postgres kafka`    |
+| `npm run test:e2e`      | A client's journey through the running containers, over HTTP and Kafka, including a Kafka outage | `docker compose up --build -d --wait api relay` |
 
 The build fails when unit tests alone cover less than 100% of the domain and use cases, or when all tests cover less
 than 95% of the code. The in-memory ledger and PostgreSQL pass [the same specs](test/specs), so the fast tests

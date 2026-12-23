@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import type { EventMessage } from '../../src/application/events.ts';
 import type {
   AccountRegistry,
   Claim,
   LedgerReader,
   LedgerTransaction,
   NewAccount,
+  Outbox,
   Statement,
   TransactionRunner,
 } from '../../src/application/ports.ts';
@@ -13,14 +15,18 @@ import { Money } from '../../src/domain/money.ts';
 import type { Entry, Transfer } from '../../src/domain/transfer.ts';
 
 type StoredTransfer = Transfer & { key: string | null; requestHash: string | null };
-type State = { accounts: Map<string, Account>; transfers: Map<string, StoredTransfer> };
+type State = {
+  accounts: Map<string, Account>;
+  transfers: Map<string, StoredTransfer>;
+  events: EventMessage[];
+};
 
 /**
  * The ledger's ports without a database. It runs one transaction at a time on a copy of the data, and keeps
  * the copy only if the work succeeds. The specs in test/specs hold it to the same behaviour as PostgreSQL.
  */
-export class InMemoryLedger implements AccountRegistry, LedgerReader, TransactionRunner {
-  #state: State = { accounts: new Map(), transfers: new Map() };
+export class InMemoryLedger implements AccountRegistry, LedgerReader, TransactionRunner, Outbox {
+  #state: State = { accounts: new Map(), transfers: new Map(), events: [] };
   #last: Promise<unknown> = Promise.resolve();
 
   async openAccount({ name, currency, allowNegative }: NewAccount): Promise<Account> {
@@ -55,9 +61,21 @@ export class InMemoryLedger implements AccountRegistry, LedgerReader, Transactio
     return { entries: entries.toReversed().slice(0, page.limit) };
   }
 
+  async deliver(limit: number, send: (events: EventMessage[]) => Promise<void>): Promise<number> {
+    const batch = this.#state.events.slice(0, limit);
+    if (batch.length === 0) return 0;
+    await send(batch);
+    this.#state.events = this.#state.events.filter((event) => !batch.includes(event));
+    return batch.length;
+  }
+
   run<T>(work: (transaction: LedgerTransaction) => Promise<T>): Promise<T> {
     const result = this.#last.then(async () => {
-      const copy = { accounts: new Map(this.#state.accounts), transfers: new Map(this.#state.transfers) };
+      const copy = {
+        accounts: new Map(this.#state.accounts),
+        transfers: new Map(this.#state.transfers),
+        events: [...this.#state.events],
+      };
       const answer = await work(new InMemoryTransaction(copy));
       this.#state = copy;
       return answer;
@@ -106,6 +124,10 @@ class InMemoryTransaction implements LedgerTransaction {
 
   async findTransfer(id: string): Promise<Transfer | undefined> {
     return withoutKey(this.#state.transfers.get(id));
+  }
+
+  async enqueue(event: EventMessage): Promise<void> {
+    this.#state.events.push(event);
   }
 
   #claim(
