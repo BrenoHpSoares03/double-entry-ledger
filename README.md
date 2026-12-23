@@ -73,18 +73,17 @@ does not match.
 
 ## What can go wrong, and what stops it
 
-| Situation                               | Defence                                                                                                | Test                                                |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| Two payments spend the same balance     | Accounts are locked before their balance is read                                                       | [concurrency](test/integration/concurrency.test.ts) |
-| Ana pays Bruno while Bruno pays Ana     | Locks are always taken in id order, so there is no deadlock                                            | [concurrency](test/integration/concurrency.test.ts) |
-| The same request arrives twice          | A unique key [claimed inside the transaction](docs/adr/0003-idempotency-key-inside-the-transaction.md) | [concurrency](test/integration/concurrency.test.ts) |
-| A bug writes entries that do not add up | [PostgreSQL checks the sum at commit](docs/adr/0002-rules-in-the-database-too.md)                      | [database](test/integration/database.test.ts)       |
-| Someone edits the history               | Triggers, and a database user without that permission                                                  | [database](test/integration/database.test.ts)       |
-| The connection drops halfway            | Everything is one transaction, so nothing remains                                                      | [outages](test/integration/outages.test.ts)         |
-| The database is slow or full            | Bounded waits, then a 503 that is safe to retry                                                        | [outages](test/integration/outages.test.ts)         |
-| Kafka is down                           | Events wait in [an outbox](docs/adr/0006-events-through-an-outbox.md), and transfers go on             | [events](test/e2e/events.test.ts)                   |
-| The relay dies after publishing         | The event is sent again with the same id                                                               | [outbox](test/integration/outbox.test.ts)           |
-
+| Situation                                | Defence                                                                                                                                           | Test                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Two payments spend the same balance      | Accounts are locked before their balance is read                                                                                                  | [concurrency](test/integration/concurrency.test.ts) |
+| Ana pays Bruno while Bruno pays Ana      | Locks are always taken in id order, so there is no deadlock                                                                                       | [concurrency](test/integration/concurrency.test.ts) |
+| The same request arrives twice           | A unique key [claimed inside the transaction](docs/adr/0003-idempotency-key-inside-the-transaction.md)                                            | [concurrency](test/integration/concurrency.test.ts) |
+| A bug writes entries that do not add up  | [PostgreSQL checks the sum at commit](docs/adr/0002-rules-in-the-database-too.md)                                                                 | [database](test/integration/database.test.ts)       |
+| Someone edits the history                | Triggers, and a database user without that permission                                                                                             | [database](test/integration/database.test.ts)       |
+| The connection drops halfway             | Everything is one transaction, so nothing remains                                                                                                 | [outages](test/integration/outages.test.ts)         |
+| The database is slow or full             | Bounded waits, then a 503 that is safe to retry                                                                                                   | [outages](test/integration/outages.test.ts)         |
+| Kafka is down                            | Events wait in [an outbox](docs/adr/0006-events-through-an-outbox.md), and transfers go on                                                        | [events](test/e2e/events.test.ts)                   |
+| The relay dies after publishing          | The event is sent again with the same id                                                                                                          | [outbox](test/integration/outbox.test.ts)           |
 | One account takes part in every transfer | [Its balance is split](docs/adr/0007-split-busy-balances.md) into parts with their own locks                                                      | [concurrency](test/integration/concurrency.test.ts) |
 | An administrator rewrites the history    | [Transfers are sealed in hash-chained blocks](docs/adr/0008-hash-chained-blocks.md), and `npm run verify` names the first one that does not match | [chain](test/integration/chain.test.ts)             |
 
@@ -107,7 +106,7 @@ One million transfers from 200 clients, with Kafka stopped for a minute on the w
 
 `src/domain` has the rules, `src/application` the use cases, and `src/adapters` everything that talks to
 PostgreSQL, Kafka or HTTP. Dependencies [point inwards](docs/adr/0001-one-service-with-ports.md), and a test enforces it.
-NestJS serves the HTTP adapter, and [stays out of the rules](docs/adr/0005-nestjs-at-the-edge-only.md). `src/server.ts` starts the API
+NestJS serves the HTTP adapter, and [stays out of the rules](docs/adr/0005-nestjs-at-the-edge-only.md). `src/server.ts` starts the API,
 `src/relay.ts` the process that publishes events, and `src/sealer.ts` the one that seals blocks.
 
 ## Develop
