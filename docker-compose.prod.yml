@@ -1,0 +1,181 @@
+# The ledger on a single server, behind a reverse proxy that adds HTTPS and a password. The API has no login of its own.
+# One server cannot survive the loss of a machine. infra/aws shows a design that does.
+#
+#   cp .env.prod.example .env    then fill it in
+#   docker compose -f docker-compose.prod.yml build
+#   docker compose -f docker-compose.prod.yml up --detach --wait
+name: ledger
+
+x-service: &service
+  restart: unless-stopped
+  # Rotated, so that logs cannot fill the disk.
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+x-node: &node
+  <<: *service
+  image: double-entry-ledger
+  # Built from this repository, by the migrate service. Never looked for in a registry.
+  pull_policy: never
+  init: true
+  mem_limit: 256m
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ledger
+    mem_limit: 768m
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ledger"]
+      interval: 5s
+      retries: 15
+
+  migrate:
+    <<: *node
+    build: .
+    restart: "no"
+    command: ["node", "dist/migrate.js"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://ledger:${POSTGRES_PASSWORD:?}@postgres:5432/ledger
+      ROLE_PASSWORDS: >-
+        {"ledger_app": "${APP_PASSWORD:?}", "ledger_relay": "${RELAY_PASSWORD:?}",
+        "ledger_sealer": "${SEALER_PASSWORD:?}", "ledger_monitor": "${MONITOR_PASSWORD:?}"}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *node
+    environment:
+      DATABASE_URL: postgres://ledger_app:${APP_PASSWORD:?}@postgres:5432/ledger
+    ports:
+      - "127.0.0.1:${API_PORT:?}:3000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health/ready"]
+      interval: 10s
+      retries: 5
+
+  kafka:
+    <<: *service
+    image: apache/kafka:4.1.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: INTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+    mem_limit: 768m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 >/dev/null",
+        ]
+      # Each check starts a Java process, so it does not run often.
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 90s
+      start_interval: 5s
+
+  create-topic:
+    <<: *service
+    image: apache/kafka:4.1.1
+    restart: "no"
+    command:
+      - sh
+      - -c
+      # Block hashes are kept forever, in a single partition so that they stay in order.
+      - |
+        create="/opt/kafka/bin/kafka-topics.sh --bootstrap-server=kafka:19092 --create --if-not-exists"
+        $$create --topic=ledger.transfers --partitions=3 &&
+        $$create --topic=ledger.blocks --partitions=1 --config retention.ms=-1
+    depends_on:
+      kafka: { condition: service_healthy }
+
+  relay:
+    <<: *node
+    command: ["node", "--enable-source-maps", "dist/relay.js"]
+    environment:
+      RELAY_DATABASE_URL: postgres://ledger_relay:${RELAY_PASSWORD:?}@postgres:5432/ledger
+      KAFKA_BROKERS: kafka:19092
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      create-topic: { condition: service_completed_successfully }
+
+  sealer:
+    <<: *node
+    command: ["node", "--enable-source-maps", "dist/sealer.js"]
+    environment:
+      SEALER_DATABASE_URL: postgres://ledger_sealer:${SEALER_PASSWORD:?}@postgres:5432/ledger
+      KAFKA_BROKERS: kafka:19092
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  monitor:
+    <<: *node
+    command: ["node", "--enable-source-maps", "dist/monitor.js"]
+    environment:
+      MONITOR_DATABASE_URL: postgres://ledger_monitor:${MONITOR_PASSWORD:?}@postgres:5432/ledger
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=1GB
+    mem_limit: 384m
+    volumes:
+      - ./observability/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  # Served under /grafana. Visitors can only look, and nobody can sign in.
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SERVER_ROOT_URL: ${PUBLIC_URL:?}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/ledger.json
+    mem_limit: 768m
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:?}:3000"
+    volumes:
+      - ./observability/grafana:/etc/grafana/provisioning:ro
+    depends_on: [prometheus]
+
+volumes:
+  kafka-data:
+  postgres-data:
+  prometheus-data:
