@@ -15,9 +15,10 @@ afterAll(() => pool.end());
 
 // Hundreds of requests fight over one account here, far more than the default number of attempts allows.
 const patient = { maxAttempts: 1_000, maxDelayMs: 50 };
-const strategies: [string, TransactionRunner][] = [
-  ['account locks', new LockingTransactions(pool)],
-  ['serializable isolation', new SerializableTransactions(pool, patient)],
+// Serializable isolation runs each transfer about ten times under this much contention, so it gets fewer of them.
+const strategies: [string, TransactionRunner, number][] = [
+  ['account locks', new LockingTransactions(pool), 3_000],
+  ['serializable isolation', new SerializableTransactions(pool, patient), 600],
 ];
 
 /** Compares each stored balance with the sum of the entries behind it. */
@@ -31,7 +32,7 @@ async function accountsThatDrifted(ids: string[]): Promise<string[]> {
   return rows.map((row) => row.id);
 }
 
-describe.each(strategies)('concurrent transfers with %s', (_name, transactions) => {
+describe.each(strategies)('concurrent transfers with %s', (_name, transactions, transfers) => {
   const ledger = ledgerOn(pool, transactions);
   const balanceOf = async (id: string) => (await getAccount(ledger.reader, id)).balance.amount;
 
@@ -49,12 +50,12 @@ describe.each(strategies)('concurrent transfers with %s', (_name, transactions) 
     expect([await balanceOf(ana), await balanceOf(bruno)]).toEqual([0n, 1_000n]);
   });
 
-  it('keeps every balance exact across thousands of transfers in all directions', async () => {
+  it('keeps every balance exact across many transfers in all directions', async () => {
     const accounts = await Promise.all(Array.from({ length: 6 }, () => fundedAccount(ledger, 50_000n)));
 
     // Opposite directions between the same pairs are what would deadlock without a fixed lock order.
     const results = await Promise.allSettled(
-      Array.from({ length: 3_000 }, (_, i) => {
+      Array.from({ length: transfers }, (_, i) => {
         const from = i % 6;
         const to = (from + 1 + (Math.floor(i / 6) % 5)) % 6;
         return pay(transactions, {
