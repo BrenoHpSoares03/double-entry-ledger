@@ -1,6 +1,7 @@
 import type { Account, AccountState } from '../domain/account.ts';
 import type { Money } from '../domain/money.ts';
 import type { Entry, Transfer } from '../domain/transfer.ts';
+import type { Block } from './chain.ts';
 import type { EventMessage } from './events.ts';
 
 export type NewAccount = { name: string; currency: string; allowNegative: boolean };
@@ -58,6 +59,32 @@ export interface Outbox {
 
 export interface EventPublisher {
   publish(events: EventMessage[]): Promise<void>;
+}
+
+/** The steps of adding one block. */
+export interface ChainTransaction {
+  /** Oldest first. They leave the queue only if the transaction commits. */
+  takeUnsealed(limit: number): Promise<Transfer[]>;
+  lastBlock(): Promise<Block | undefined>;
+  append(block: Block, transferIds: string[]): Promise<void>;
+  enqueue(event: EventMessage): Promise<void>;
+}
+
+export interface ChainWriter {
+  /** Runs one `work` at a time, across every process. */
+  extend<T>(work: (transaction: ChainTransaction) => Promise<T>): Promise<T>;
+}
+
+export interface ChainReader {
+  /** In order of height, with the transfers of each block in the order they were sealed. */
+  readBlocks(afterHeight: number, limit: number): Promise<{ block: Block; transfers: Transfer[] }[]>;
+  /** `missing` counts the transfers that are neither in a block nor waiting for one. */
+  countUnsealed(): Promise<{ waiting: number; missing: number }>;
+}
+
+/** The copy of the block hashes that is kept outside the database. */
+export interface PublishedBlocks {
+  hashesByHeight(): Promise<Map<number, string>>;
 }
 
 /** The ledger could not answer in time. Repeating the request with the same key is safe. */

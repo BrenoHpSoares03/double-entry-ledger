@@ -66,6 +66,37 @@ describe('events from the running system', () => {
     });
   });
 
+  it('seals transfers into a chain that shows tampering', async () => {
+    const verify = () => compose('exec', '-T', 'sealer', 'node', 'dist/verify.js');
+    const sql = (statement: string) =>
+      compose('exec', '-T', 'postgres', 'psql', '-U', 'ledger', '-qAtc', statement);
+    const describeAs = (id: string, description: string) =>
+      sql(`ALTER TABLE transfers DISABLE TRIGGER USER;
+           UPDATE transfers SET description = '${description}' WHERE id = '${id}';
+           ALTER TABLE transfers ENABLE TRIGGER USER`);
+
+    const { body } = await transfer('Order 43', move(ana, bruno, 100));
+    await expect
+      .poll(
+        async () => (await sql(`SELECT height FROM block_transfers WHERE transfer_id = '${body.id}'`)).stdout,
+        {
+          timeout: 10_000,
+        },
+      )
+      .toMatch(/\d/);
+    expect((await verify()).stdout).toMatch(/^\d+ blocks with \d+ transfers are intact/);
+
+    await describeAs(body.id, 'Order 44');
+    try {
+      await expect(verify()).rejects.toMatchObject({
+        code: 1,
+        stderr: expect.stringMatching(/^Block \d+ does not match its transfers/),
+      });
+    } finally {
+      await describeAs(body.id, 'Order 43');
+    }
+  });
+
   it('keeps moving money while Kafka is down, and loses no event', { timeout: 90_000 }, async () => {
     await compose('stop', 'kafka');
     let answers: Awaited<ReturnType<typeof transfer>>[];

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { migrate } from '../../src/adapters/postgres/migrate.ts';
 import { createPool, type Pool, withTransaction } from '../../src/adapters/postgres/pool.ts';
-import { appUrl, ownerUrl, relayUrl } from '../database.ts';
+import { appUrl, ownerUrl, relayUrl, temporaryDatabase } from '../database.ts';
 
 // These write straight to the tables, as a bug or a manual fix would, and expect PostgreSQL to refuse.
 const owner = createPool(ownerUrl);
@@ -133,17 +133,14 @@ describe('permissions of the user the relay runs with', () => {
 
 describe('migrations', () => {
   it('applies each one once when several instances start together', async () => {
-    const database = `migrate_${randomUUID().replaceAll('-', '')}`;
-    await owner.query(`CREATE DATABASE ${database}`);
-    const url = new URL(ownerUrl);
-    url.pathname = database;
-    const pool = createPool(url.href);
+    const database = await temporaryDatabase();
+    const pool = createPool(database.ownerUrl);
     try {
       const applied = await Promise.all(Array.from({ length: 5 }, () => migrate(pool)));
       expect(applied.filter((files) => files.length > 0)).toHaveLength(1);
     } finally {
       await pool.end();
-      await owner.query(`DROP DATABASE ${database}`);
+      await database.drop();
     }
   });
 });

@@ -1,7 +1,15 @@
 import type { EventMessage } from '../../application/events.ts';
 import type { Outbox } from '../../application/ports.ts';
-import { type Pool, withTransaction } from './pool.ts';
+import { type Client, type Pool, withTransaction } from './pool.ts';
 import { reportingOutages } from './unavailable.ts';
+
+export async function insertEvent(client: Client, { id, type, key, payload }: EventMessage): Promise<void> {
+  await client.query({
+    name: 'insert-event',
+    text: 'INSERT INTO outbox (event_id, type, key, payload) VALUES ($1, $2, $3, $4)',
+    values: [id, type, key, payload],
+  });
+}
 
 export class PostgresOutbox implements Outbox {
   readonly #pool: Pool;

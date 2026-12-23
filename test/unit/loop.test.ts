@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EventMessage } from '../../src/application/events.ts';
-import { runRelay } from '../../src/application/relay.ts';
+import { keepWorking } from '../../src/application/loop.ts';
 import { outboxSpecs } from '../specs/outbox.ts';
 import { fundedAccount, pay } from '../support.ts';
 import { InMemoryLedger } from './in-memory-ledger.ts';
@@ -15,8 +15,8 @@ describe('outbox', () => {
   outboxSpecs(ledger, memory);
 });
 
-describe('relay', () => {
-  const options = { batchSize: 2, idleMs: 1, backoffMs: 1, maxBackoffMs: 4 };
+describe('a loop that keeps working', () => {
+  const options = { idleMs: 1, backoffMs: 1, maxBackoffMs: 4 };
 
   it('publishes everything, in batches, and survives failures on the way', async () => {
     const { memory, ledger } = newLedger();
@@ -28,30 +28,30 @@ describe('relay', () => {
     const published: EventMessage[] = [];
     const errors: unknown[] = [];
     let calls = 0;
-    const publisher = {
-      publish: async (events: EventMessage[]) => {
-        calls++;
-        if (calls === 2 || calls === 3) throw new Error(`Failure ${calls}`);
-        expect(events.length).toBeLessThanOrEqual(2);
-        published.push(...events);
-        if (published.length === 7) stop.abort();
-      },
+    const publish = async (events: EventMessage[]) => {
+      calls++;
+      if (calls === 2 || calls === 3) throw new Error(`Failure ${calls}`);
+      expect(events.length).toBeLessThanOrEqual(2);
+      published.push(...events);
+      if (published.length === 7) stop.abort();
     };
-    await runRelay(memory, publisher, stop.signal, { ...options, onError: (error) => errors.push(error) });
+    await keepWorking(async () => (await memory.deliver(2, publish)) === 2, stop.signal, {
+      ...options,
+      onError: (error) => errors.push(error),
+    });
 
     expect(new Set(published.map(({ id }) => id)).size).toBe(7);
     expect(errors).toHaveLength(2);
   });
 
-  it('stops at once while it waits for new events', async () => {
-    const { memory } = newLedger();
+  it('stops at once while it rests', async () => {
     const stop = new AbortController();
-    const relay = runRelay(memory, { publish: async () => {} }, stop.signal, {
+    const loop = keepWorking(async () => false, stop.signal, {
       ...options,
       idleMs: 60_000,
       onError: () => {},
     });
     setTimeout(() => stop.abort(), 10);
-    await expect(relay).resolves.toBeUndefined();
+    await expect(loop).resolves.toBeUndefined();
   });
 });

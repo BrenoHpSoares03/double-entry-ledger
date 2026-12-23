@@ -1,22 +1,26 @@
 import { ConsoleLogger } from '@nestjs/common';
 import { KafkaPublisher } from './adapters/kafka/kafka-publisher.ts';
+import { TOPICS } from './adapters/kafka/topics.ts';
 import { PostgresOutbox } from './adapters/postgres/outbox.ts';
 import { createPool } from './adapters/postgres/pool.ts';
-import { runRelay } from './application/relay.ts';
+import { keepWorking } from './application/loop.ts';
 import { relayConfig } from './config.ts';
+
+const BATCH_SIZE = 500;
 
 const config = relayConfig();
 const logger = new ConsoleLogger('Relay', { json: true });
 const pool = createPool(config.databaseUrl, { max: 2 });
-const publisher = new KafkaPublisher(config.brokers, config.topic);
+const outbox = new PostgresOutbox(pool);
+const publisher = new KafkaPublisher(config.brokers, TOPICS);
 const stop = new AbortController();
 
 pool.on('error', (error) => logger.error(error));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => stop.abort());
 
-logger.log(`Publishing to ${config.topic}`);
-await runRelay(new PostgresOutbox(pool), publisher, stop.signal, {
-  batchSize: 500,
+logger.log(`Publishing to ${Object.values(TOPICS).join(' and ')}`);
+const publishBatch = () => outbox.deliver(BATCH_SIZE, (events) => publisher.publish(events));
+await keepWorking(async () => (await publishBatch()) === BATCH_SIZE, stop.signal, {
   idleMs: 200,
   backoffMs: 250,
   maxBackoffMs: 5_000,
