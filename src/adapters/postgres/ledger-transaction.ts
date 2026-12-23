@@ -1,3 +1,4 @@
+import type { EventMessage } from '../../application/events.ts';
 import type { Claim, LedgerTransaction } from '../../application/ports.ts';
 import type { AccountState } from '../../domain/account.ts';
 import { Money } from '../../domain/money.ts';
@@ -79,6 +80,15 @@ export class PostgresLedgerTransaction implements LedgerTransaction {
 
   findTransfer(id: string): Promise<Transfer | undefined> {
     return selectTransfer(this.#client, id);
+  }
+
+  async enqueue({ id, type, key, payload }: EventMessage): Promise<void> {
+    await this.#client.query('INSERT INTO outbox (event_id, type, key, payload) VALUES ($1, $2, $3, $4)', [
+      id,
+      type,
+      key,
+      payload,
+    ]);
   }
 
   async #alreadyRecorded(sql: string, value: string): Promise<Claim> {

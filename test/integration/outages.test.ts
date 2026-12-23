@@ -60,6 +60,7 @@ describe('when PostgreSQL misbehaves', () => {
               claimReversal: (...args) => transaction.claimReversal(...args),
               accountsForUpdate: (ids) => transaction.accountsForUpdate(ids),
               findTransfer: (id) => transaction.findTransfer(id),
+              enqueue: (event) => transaction.enqueue(event),
               record: async (...args) => {
                 await transaction.record(...args);
                 // Everything is written, but not committed yet.

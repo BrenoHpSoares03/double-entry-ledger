@@ -6,5 +6,6 @@ export default async function setup() {
   const pool = createPool(ownerUrl);
   await migrate(pool);
   await pool.query("ALTER ROLE ledger_app LOGIN PASSWORD 'ledger_app'");
+  await pool.query("ALTER ROLE ledger_relay LOGIN PASSWORD 'ledger_relay'");
   await pool.end();
 }

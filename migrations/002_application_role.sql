@@ -1,5 +1,5 @@
 -- The API connects as ledger_app, which can add to the history but never rewrite it.
--- Whoever runs the database gives the role its password; see docker/create-app-role.sql.
+-- Whoever runs the database gives the role its password; see docker/create-roles.sql.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ledger_app') THEN

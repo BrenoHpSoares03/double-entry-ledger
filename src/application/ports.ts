@@ -1,6 +1,7 @@
 import type { Account, AccountState } from '../domain/account.ts';
 import type { Money } from '../domain/money.ts';
 import type { Entry, Transfer } from '../domain/transfer.ts';
+import type { EventMessage } from './events.ts';
 
 export type NewAccount = { name: string; currency: string; allowNegative: boolean };
 
@@ -33,11 +34,26 @@ export interface LedgerTransaction {
   accountsForUpdate(ids: string[]): Promise<Map<string, AccountState>>;
   record(transferId: string, entries: Entry[], balances: Map<string, Money>): Promise<void>;
   findTransfer(id: string): Promise<Transfer | undefined>;
+  /** The event leaves only if the transaction commits. */
+  enqueue(event: EventMessage): Promise<void>;
 }
 
 export interface TransactionRunner {
   /** Commits when `work` resolves. If it throws, nothing it wrote remains. */
   run<T>(work: (transaction: LedgerTransaction) => Promise<T>): Promise<T>;
+}
+
+/** Events that are committed and still waiting to be published. */
+export interface Outbox {
+  /**
+   * Hands over up to `limit` events, and marks them as published once `send` resolves. If `send` rejects, or the
+   * process dies before the mark, they are handed over again. Events are never lost, but they can repeat.
+   */
+  deliver(limit: number, send: (events: EventMessage[]) => Promise<void>): Promise<number>;
+}
+
+export interface EventPublisher {
+  publish(events: EventMessage[]): Promise<void>;
 }
 
 /** The ledger could not answer in time. Repeating the request with the same key is safe. */

@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { migrate } from '../../src/adapters/postgres/migrate.ts';
 import { createPool, type Pool, withTransaction } from '../../src/adapters/postgres/pool.ts';
-import { appUrl, ownerUrl } from '../database.ts';
+import { appUrl, ownerUrl, relayUrl } from '../database.ts';
 
 // These write straight to the tables, as a bug or a manual fix would, and expect PostgreSQL to refuse.
 const owner = createPool(ownerUrl);
 const app = createPool(appUrl);
-afterAll(() => Promise.all([owner.end(), app.end()]));
+const relay = createPool(relayUrl);
+afterAll(() => Promise.all([owner.end(), app.end(), relay.end()]));
 
 async function openAccount(currency = 'BRL'): Promise<string> {
   const { rows } = await owner.query('INSERT INTO accounts (name, currency) VALUES ($1, $2) RETURNING id', [
@@ -90,6 +91,17 @@ describe('permissions of the user the API runs with', () => {
     'ALTER TABLE entries DISABLE TRIGGER ALL',
   ])('cannot run: %s', async (statement) => {
     await expect(app.query(statement)).rejects.toThrow(/permission denied|must be owner/);
+  });
+});
+
+describe('permissions of the user the relay runs with', () => {
+  it.each([
+    'SELECT 1 FROM accounts',
+    "UPDATE outbox SET payload = '{}'",
+    'DELETE FROM outbox',
+    "INSERT INTO outbox (event_id, type, key, payload) VALUES (gen_random_uuid(), 'Fake', 'x', '{}')",
+  ])('cannot run: %s', async (statement) => {
+    await expect(relay.query(statement)).rejects.toThrow('permission denied');
   });
 });
 
