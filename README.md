@@ -1,9 +1,31 @@
 # double-entry-ledger
 
-A double-entry ledger API that keeps balances exact under concurrent and repeated requests.
+A ledger API that keeps every balance exact, even when requests arrive together, arrive twice, or lose the database
+halfway. Written in TypeScript with NestJS, PostgreSQL and Kafka.
 
 Every transfer is a set of entries that sum to zero. A payment of 100.00 with a 2.00 fee is one transfer with
 three entries: -100.00 from the payer, +98.00 to the recipient and +2.00 to the platform.
+
+It was tested with [one million transfers](#under-load) from 200 clients, with Kafka stopped for a minute on the way. No
+cent and no event was lost.
+
+## How it works
+
+```mermaid
+flowchart LR
+  client([Client]) -->|HTTP| api[API]
+  api -->|"entries, balances and event<br>in one transaction"| db[(PostgreSQL)]
+  db --> relay[Relay] -->|events| kafka[[Kafka]]
+  db <--> sealer[Sealer] -->|block hashes| kafka
+  db --> monitor[Monitor]
+  api & monitor -.->|metrics| grafana[Prometheus and Grafana]
+```
+
+- **API:** checks a transfer, locks its accounts and records it.
+- **Relay:** publishes the events that the API left in the database, so a transfer never waits for Kafka.
+- **Sealer:** links transfers in a chain of hashes that shows whether the history was changed. It is not a blockchain
+  network, because one organisation runs it all and nobody votes.
+- **Monitor:** adds up all the money every minute, and raises an alarm when a cent is missing.
 
 ## Run it
 
@@ -77,6 +99,8 @@ does not match.
 Grafana is at `http://localhost:3001`, with a dashboard and alarms for the money, the events and the API.
 [ADR 9](docs/adr/0009-measure-the-books.md) lists the alarms and how each one was made to fire.
 
+![The dashboard during a load of 400 transfers per second](docs/dashboard.png)
+
 Every answer has an `x-request-id` header. The same id is in the logs of the API, in the event, and in the logs of the
 relay.
 
@@ -98,6 +122,33 @@ relay.
 
 Account locks are the default. Serializable isolation is also implemented, passes the same tests, and
 [was measured against them](docs/adr/0004-account-locks-by-default.md).
+
+## Good practices, and where to find them
+
+| Practice                  | Where                                                                                                                                                        | Proof                                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hexagonal architecture    | [Ports](src/application/ports.ts) that PostgreSQL, Kafka and HTTP plug into ([ADR 1](docs/adr/0001-one-service-with-ports.md))                               | A [test](test/unit/architecture.test.ts) fails if a rule imports a framework or a database                                                   |
+| Domain-driven design      | [Transfer](src/domain/transfer.ts) as an aggregate, [Money](src/domain/money.ts) as a value object, and the same words in the code, the database and the API | [Rules tested](test/unit/transfer.test.ts) with random transfers                                                                             |
+| SOLID                     | Small ports for reading, writing and publishing. Two concurrency strategies replace each other without changes to the use cases                              | [The same specs](test/specs) run against the in-memory ledger and both strategies                                                            |
+| ACID transactions         | [One transaction](src/adapters/postgres/ledger-transaction.ts) for entries, balances and event                                                               | [Connection cut halfway](test/integration/outages.test.ts)                                                                                   |
+| Race conditions           | [Locks in id order](src/adapters/postgres/locking-transactions.ts), measured against [serializable isolation](docs/adr/0004-account-locks-by-default.md)     | [Simultaneous transfers](test/integration/concurrency.test.ts)                                                                               |
+| Idempotency               | [A key claimed inside the transaction](docs/adr/0003-idempotency-key-inside-the-transaction.md)                                                              | [50 equal requests](test/integration/concurrency.test.ts) move the money once                                                                |
+| CAP theorem               | [Consistency before availability](#when-something-is-unreachable) for money, and eventual consistency for events                                             | [Outages](test/integration/outages.test.ts) answer 503 and lose nothing                                                                      |
+| Optimised queries         | An index for each question asked often, [one of them partial](migrations/003_outbox.sql), and [split balances](docs/adr/0007-split-busy-balances.md)         | Query plans [checked](test/integration/outbox.test.ts) [in tests](test/integration/database.test.ts), and [the load test](docs/load-test.md) |
+| Event-driven architecture | [Transactional outbox](docs/adr/0006-events-through-an-outbox.md) and Kafka                                                                                  | [Kafka stopped](test/e2e/events.test.ts) while transfers go on                                                                               |
+| Security                  | A [database user per process](migrations) with the least it needs, [strict input](src/adapters/http/schemas.ts), TLS                                         | [Refused permissions](test/integration/database.test.ts) and [invalid input](test/specs/http.ts)                                             |
+| Observability             | Metrics, JSON logs with a request id, [a dashboard and five alarms](docs/adr/0009-measure-the-books.md)                                                      | Every alarm was made to fire                                                                                                                 |
+| Infrastructure as code    | [Terraform](docs/adr/0010-terraform-local-first.md) for Docker, and a design for AWS                                                                         | CI [creates the local one](.github/workflows/ci.yml) and tests both                                                                          |
+| Test pyramid              | [Unit](test/unit), [integration](test/integration) and [end-to-end](test/e2e) tests                                                                          | CI requires 100% coverage of the rules and use cases, and 95% of the code                                                                    |
+| Documented decisions      | [Ten decision records](docs/adr)                                                                                                                             | Each has its costs, and its measurements where they decided it                                                                               |
+
+## When something is unreachable
+
+Money and events make opposite choices when the network fails, which is what the CAP theorem is about:
+
+- **Money chooses consistency.** Without the database the API answers 503 and records nothing. The client repeats the
+  request with the same key, and the money moves once.
+- **Events choose availability.** Without Kafka transfers go on, and other systems hear about them later.
 
 ## Under load
 
