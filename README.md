@@ -187,6 +187,9 @@ terraform -chdir=infra/aws init
 terraform -chdir=infra/aws test
 ```
 
+To run it on one server, use [docker-compose.prod.yml](docker-compose.prod.yml) behind a reverse proxy that adds HTTPS and
+a password. It limits memory and logs, makes the containers read-only, and opens ports only to the proxy.
+
 ## Develop
 
 Needs Node.js 22.18 or newer. `npm run dev` compiles to `dist` and restarts the API on every change.
