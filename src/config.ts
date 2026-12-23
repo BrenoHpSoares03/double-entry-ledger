@@ -1,10 +1,14 @@
 import { z } from 'zod';
 
 export function serverConfig() {
-  const { DATABASE_URL, PORT } = z
-    .object({ DATABASE_URL: z.url(), PORT: z.coerce.number().int().positive().default(3000) })
+  const { DATABASE_URL, PORT, CONCURRENCY } = z
+    .object({
+      DATABASE_URL: z.url(),
+      PORT: z.coerce.number().int().positive().default(3000),
+      CONCURRENCY: z.enum(['locking', 'serializable']).default('locking'),
+    })
     .parse(process.env);
-  return { databaseUrl: DATABASE_URL, port: PORT };
+  return { databaseUrl: DATABASE_URL, port: PORT, concurrency: CONCURRENCY };
 }
 
 /** Migrations run as the owner of the tables. The API's own user cannot change them. */

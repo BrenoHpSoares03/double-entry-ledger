@@ -30,7 +30,11 @@ export function createPool(connectionString: string, limits: Partial<PoolLimits>
   });
 }
 
-export async function withTransaction<T>(pool: Pool, work: (client: Client) => Promise<T>): Promise<T> {
+export async function withTransaction<T>(
+  pool: Pool,
+  work: (client: Client) => Promise<T>,
+  begin: 'BEGIN' | 'BEGIN ISOLATION LEVEL SERIALIZABLE' = 'BEGIN',
+): Promise<T> {
   const client = await pool.connect();
   let broken: Error | undefined;
   // Without a listener, a connection lost between two queries would crash the process.
@@ -39,7 +43,7 @@ export async function withTransaction<T>(pool: Pool, work: (client: Client) => P
   };
   client.on('error', onError);
   try {
-    await client.query('BEGIN');
+    await client.query(begin);
     const result = await work(client);
     await client.query('COMMIT');
     return result;

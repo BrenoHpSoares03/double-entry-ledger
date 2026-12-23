@@ -8,7 +8,14 @@ const SOURCE = path.resolve(import.meta.dirname, '../../src');
 const ALLOWED: Record<string, string[]> = {
   domain: ['domain'],
   application: ['domain', 'application', 'node:crypto'],
-  'adapters/postgres': ['domain', 'application', 'adapters/postgres', 'pg', 'node:fs/promises'],
+  'adapters/postgres': [
+    'domain',
+    'application',
+    'adapters/postgres',
+    'pg',
+    'node:fs/promises',
+    'node:timers/promises',
+  ],
   'adapters/http': ['domain', 'application', 'adapters/http', 'fastify', 'zod'],
 };
 

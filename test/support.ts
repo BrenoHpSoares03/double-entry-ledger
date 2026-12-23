@@ -12,11 +12,14 @@ export type Ledger = {
   transactions: TransactionRunner;
 };
 
-export function ledgerOn(pool: Pool): Ledger {
+export function ledgerOn(
+  pool: Pool,
+  transactions: TransactionRunner = new LockingTransactions(pool),
+): Ledger {
   return {
     accounts: new PostgresAccountRegistry(pool),
     reader: new PostgresLedgerReader(pool),
-    transactions: new LockingTransactions(pool),
+    transactions,
   };
 }
 

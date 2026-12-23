@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
+import { LockingTransactions } from '../../src/adapters/postgres/locking-transactions.ts';
 import { createPool } from '../../src/adapters/postgres/pool.ts';
+import { SerializableTransactions } from '../../src/adapters/postgres/serializable-transactions.ts';
+import type { TransactionRunner } from '../../src/application/ports.ts';
 import { getAccount } from '../../src/application/queries.ts';
 import { reverseTransfer } from '../../src/application/transfers.ts';
 import { appUrl } from '../database.ts';
@@ -8,11 +11,14 @@ import { fundedAccount, ledgerOn, pay } from '../support.ts';
 
 // Every request queues for a connection at once, so waiting for one must not time out here.
 const pool = createPool(appUrl, { max: 30, acquireTimeoutMs: 30_000, lockTimeoutMs: 30_000 });
-const ledger = ledgerOn(pool);
-const { reader, transactions } = ledger;
 afterAll(() => pool.end());
 
-const balanceOf = async (id: string) => (await getAccount(reader, id)).balance.amount;
+// Hundreds of requests fight over one account here, far more than the default number of attempts allows.
+const patient = { maxAttempts: 1_000, maxDelayMs: 50 };
+const strategies: [string, TransactionRunner][] = [
+  ['account locks', new LockingTransactions(pool)],
+  ['serializable isolation', new SerializableTransactions(pool, patient)],
+];
 
 /** Compares each stored balance with the sum of the entries behind it. */
 async function accountsThatDrifted(ids: string[]): Promise<string[]> {
@@ -25,7 +31,10 @@ async function accountsThatDrifted(ids: string[]): Promise<string[]> {
   return rows.map((row) => row.id);
 }
 
-describe('concurrent transfers', () => {
+describe.each(strategies)('concurrent transfers with %s', (_name, transactions) => {
+  const ledger = ledgerOn(pool, transactions);
+  const balanceOf = async (id: string) => (await getAccount(ledger.reader, id)).balance.amount;
+
   it('never lets an account spend the same money twice', async () => {
     const ana = await fundedAccount(ledger, 1_000n);
     const bruno = await fundedAccount(ledger, 0n);
@@ -87,5 +96,18 @@ describe('concurrent transfers', () => {
 
     expect(results.filter(({ replayed }) => !replayed)).toHaveLength(1);
     expect([await balanceOf(ana), await balanceOf(bruno)]).toEqual([1_000n, 0n]);
+  });
+});
+
+describe('serializable isolation', () => {
+  it('gives up after its last attempt, with an error that is safe to retry', async () => {
+    let retries = 0;
+    const impatient = new SerializableTransactions(pool, { maxAttempts: 3, onRetry: () => retries++ });
+    const conflict = Object.assign(new Error('could not serialize access'), { code: '40001' });
+
+    await expect(impatient.run(() => Promise.reject(conflict))).rejects.toMatchObject({
+      name: 'LedgerUnavailable',
+    });
+    expect(retries).toBe(2);
   });
 });
