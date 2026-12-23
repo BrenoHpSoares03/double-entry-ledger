@@ -8,8 +8,9 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "dev": "node --watch --env-file-if-exists=.env src/server.ts",
-    "start": "node --env-file-if-exists=.env src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "npm run build && (tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch --enable-source-maps --env-file-if-exists=.env dist/server.js)",
+    "start": "node --enable-source-maps --env-file-if-exists=.env dist/server.js",
     "migrate": "node --env-file-if-exists=.env src/migrate.ts",
     "typecheck": "tsc",
     "lint": "biome check",
@@ -21,8 +22,13 @@
     "bench:concurrency": "node --env-file-if-exists=.env bench/concurrency.ts"
   },
   "dependencies": {
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/core": "^12.7.6",
+    "@nestjs/platform-fastify": "^12.7.6",
     "fastify": "^5.12.10",
     "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

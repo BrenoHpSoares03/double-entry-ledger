@@ -16,7 +16,8 @@ const pool = createPool(`${appUrl}?application_name=${applicationName}`, {
 });
 const ledger = ledgerOn(pool);
 const { reader, transactions } = ledger;
-const app = buildApp({ ...ledger, checkReady: () => pool.query('SELECT 1') });
+const app = await buildApp({ ...ledger, checkReady: () => pool.query('SELECT 1') });
+await app.init();
 afterAll(async () => {
   await app.close();
   await Promise.all([owner.end(), pool.end()]);

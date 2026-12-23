@@ -16,7 +16,17 @@ const ALLOWED: Record<string, string[]> = {
     'node:fs/promises',
     'node:timers/promises',
   ],
-  'adapters/http': ['domain', 'application', 'adapters/http', 'fastify', 'zod'],
+  'adapters/http': [
+    'domain',
+    'application',
+    'adapters/http',
+    'zod',
+    'fastify',
+    'reflect-metadata',
+    '@nestjs/common',
+    '@nestjs/core',
+    '@nestjs/platform-fastify',
+  ],
 };
 
 function importsOf(file: string): string[] {
