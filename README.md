@@ -54,10 +54,11 @@ Account locks are the default. Serializable isolation is also implemented, passe
 
 `src/domain` has the rules, `src/application` the use cases, and `src/adapters` everything that talks to
 PostgreSQL or HTTP. Dependencies [point inwards](docs/adr/0001-one-service-with-ports.md), and a test enforces it.
+NestJS serves the HTTP adapter, and [stays out of the rules](docs/adr/0005-nestjs-at-the-edge-only.md).
 
 ## Develop
 
-Needs Node.js 22.18 or newer. Node runs the TypeScript files directly, so there is no build step.
+Needs Node.js 22.18 or newer. `npm run dev` compiles to `dist` and restarts the API on every change.
 
 ```sh
 npm ci

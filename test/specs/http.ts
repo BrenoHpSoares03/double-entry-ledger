@@ -1,11 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { expect, it } from 'vitest';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { buildApp } from '../../src/adapters/http/app.ts';
 import { fundedAccount, type Ledger } from '../support.ts';
 
 /** What the API must answer, whatever stores the ledger. */
 export function httpSpecs(ledger: Ledger): void {
-  const app = buildApp({ ...ledger, checkReady: async () => {} });
+  let app: NestFastifyApplication;
+  beforeAll(async () => {
+    app = await buildApp({ ...ledger, checkReady: async () => {} });
+    await app.init();
+  });
+  afterAll(() => app.close());
+
   const post = (url: string, payload?: object, headers: Record<string, string> = {}) =>
     app.inject({ method: 'POST', url, headers, ...(payload && { payload }) });
   const transfer = (payload: object, key: string = randomUUID()) =>

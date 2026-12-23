@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { buildApp } from './adapters/http/app.ts';
 import { PostgresAccountRegistry } from './adapters/postgres/account-registry.ts';
 import { PostgresLedgerReader } from './adapters/postgres/ledger-reader.ts';
@@ -9,7 +10,7 @@ import { serverConfig } from './config.ts';
 const config = serverConfig();
 const pool = createPool(config.databaseUrl);
 const Transactions = config.concurrency === 'serializable' ? SerializableTransactions : LockingTransactions;
-const app = buildApp(
+const app = await buildApp(
   {
     accounts: new PostgresAccountRegistry(pool),
     reader: new PostgresLedgerReader(pool),
@@ -19,7 +20,8 @@ const app = buildApp(
   { logger: true },
 );
 
-pool.on('error', (error) => app.log.error(error, 'Idle database connection failed'));
+const logger = new Logger('Database');
+pool.on('error', (error) => logger.error(error));
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, async () => {
@@ -29,4 +31,4 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   });
 }
 
-await app.listen({ host: '0.0.0.0', port: config.port });
+await app.listen(config.port, '0.0.0.0');
