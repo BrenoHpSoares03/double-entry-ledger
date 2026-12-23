@@ -24,9 +24,10 @@ const strategies: [string, TransactionRunner, number][] = [
 /** Compares each stored balance with the sum of the entries behind it. */
 async function accountsThatDrifted(ids: string[]): Promise<string[]> {
   const { rows } = await pool.query<{ id: string }>(
-    `SELECT a.id FROM accounts a LEFT JOIN entries e ON e.account_id = a.id
+    `SELECT a.id FROM accounts a
      WHERE a.id = ANY ($1::uuid[])
-     GROUP BY a.id HAVING a.balance <> coalesce(sum(e.amount), 0)`,
+       AND (SELECT sum(b.balance) FROM account_balances b WHERE b.account_id = a.id)
+        <> (SELECT coalesce(sum(e.amount), 0) FROM entries e WHERE e.account_id = a.id)`,
     [ids],
   );
   return rows.map((row) => row.id);
@@ -70,6 +71,25 @@ describe.each(strategies)('concurrent transfers with %s', (_name, transactions, 
     const balances = await Promise.all(accounts.map(balanceOf));
     expect(balances.reduce((sum, balance) => sum + balance, 0n)).toBe(300_000n);
     expect(await accountsThatDrifted(accounts)).toEqual([]);
+  });
+
+  it('keeps a split balance exact while every transfer pays the same account', async () => {
+    const fees = await ledger.accounts.openAccount({ name: 'Fees', currency: 'BRL', allowNegative: true });
+    const payers = await Promise.all(Array.from({ length: 10 }, () => fundedAccount(ledger, 1_000n)));
+
+    await Promise.all(
+      Array.from({ length: 400 }, (_, i) =>
+        pay(transactions, { from: payers[i % 10] as string, to: fees.id, amount: BigInt((i % 7) + 1) }),
+      ),
+    );
+
+    const { rows } = await pool.query(
+      'SELECT count(*)::int AS used FROM account_balances WHERE account_id = $1 AND balance > 0',
+      [fees.id],
+    );
+    expect(rows[0].used).toBeGreaterThan(1);
+    expect(await balanceOf(fees.id)).toBe(1_597n);
+    expect(await accountsThatDrifted([fees.id, ...payers])).toEqual([]);
   });
 
   it('moves money once when the same request arrives 50 times together', async () => {

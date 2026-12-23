@@ -137,8 +137,9 @@ class InMemoryTransaction implements LedgerTransaction {
     const found = [...this.#state.transfers.values()].find(isSame);
     if (found) return { claimed: false, transferId: found.id, requestHash: found.requestHash };
     const id = randomUUID();
-    this.#state.transfers.set(id, { id, ...fields, entries: [], createdAt: new Date() });
-    return { claimed: true, transferId: id };
+    const createdAt = new Date();
+    this.#state.transfers.set(id, { id, ...fields, entries: [], createdAt });
+    return { claimed: true, transferId: id, createdAt };
   }
 }
 

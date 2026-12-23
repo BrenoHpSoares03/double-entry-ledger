@@ -1,4 +1,4 @@
-// Compares the two concurrency strategies. Usage: npm run bench:concurrency [seconds per run] [rounds]
+// Compares the two concurrency strategies, and a fee account before and after its balance is split. Usage: npm run bench:concurrency [seconds per run] [rounds]
 import { randomInt, randomUUID } from 'node:crypto';
 import { PostgresAccountRegistry } from '../src/adapters/postgres/account-registry.ts';
 import { LockingTransactions } from '../src/adapters/postgres/locking-transactions.ts';
@@ -15,12 +15,28 @@ const ACCOUNTS = 2_000;
 
 const pool = createPool(serverConfig().databaseUrl, { max: 20, acquireTimeoutMs: 10_000 });
 const registry = new PostgresAccountRegistry(pool);
-const open = async () =>
-  (await registry.openAccount({ name: 'Bench', currency: 'BRL', allowNegative: true })).id;
+const open = async (allowNegative: boolean) =>
+  (await registry.openAccount({ name: 'Bench', currency: 'BRL', allowNegative })).id;
 
-const accounts = await Promise.all(Array.from({ length: ACCOUNTS }, open));
-const fees = await open();
+const accounts = await Promise.all(Array.from({ length: ACCOUNTS }, () => open(false)));
 const anyAccount = () => accounts[randomInt(ACCOUNTS)] as string;
+// Only an account that may go negative is split.
+const wholeFees = await open(false);
+const splitFees = await open(true);
+const payFee = (fees: string) => () => [
+  { accountId: anyAccount(), amount: -100n },
+  { accountId: fees, amount: 100n },
+];
+
+const FUNDS = 1_000_000_000n;
+await createTransfer(new LockingTransactions(pool), {
+  idempotencyKey: randomUUID(),
+  description: 'Funds for every account',
+  entries: [
+    { accountId: await open(true), amount: -FUNDS * BigInt(ACCOUNTS) },
+    ...accounts.map((accountId) => ({ accountId, amount: FUNDS })),
+  ],
+});
 
 const scenarios = {
   'spread over 2,000 accounts': () => {
@@ -32,10 +48,8 @@ const scenarios = {
       { accountId: to, amount: 100n },
     ];
   },
-  'every transfer pays one fee account': () => [
-    { accountId: anyAccount(), amount: -100n },
-    { accountId: fees, amount: 100n },
-  ],
+  'one fee account, whole balance': payFee(wholeFees),
+  'one fee account, split balance': payFee(splitFees),
 };
 
 let retries = 0;

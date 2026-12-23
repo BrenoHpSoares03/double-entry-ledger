@@ -76,8 +76,34 @@ describe('rules that hold even for the owner of the tables', () => {
   });
 
   it('refuses to overdraw an account that cannot go negative', async () => {
-    const overdraw = owner.query('UPDATE accounts SET balance = -1 WHERE id = $1', [await openAccount()]);
-    await expect(overdraw).rejects.toThrow('accounts_not_overdrawn');
+    const overdraw = owner.query(
+      'INSERT INTO account_balances (account_id, part, allow_negative, balance) VALUES ($1, 0, false, -1)',
+      [await openAccount()],
+    );
+    await expect(overdraw).rejects.toThrow('balances_not_overdrawn');
+  });
+
+  it('refuses to split an account that cannot go negative', async () => {
+    const split = owner.query('UPDATE accounts SET parts = 2 WHERE id = $1', [await openAccount()]);
+    await expect(split).rejects.toThrow('accounts_split_only_if_negative');
+  });
+
+  it('refuses a balance that claims a different rule from its account', async () => {
+    const cheat = owner.query(
+      'INSERT INTO account_balances (account_id, part, allow_negative, balance) VALUES ($1, 0, true, -1)',
+      [await openAccount()],
+    );
+    await expect(cheat).rejects.toThrow('foreign key');
+  });
+});
+
+describe('indexes', () => {
+  it('leaves a statement no way to read the entries of other accounts in order', async () => {
+    const { rows } = await owner.query<{ indexdef: string }>(
+      "SELECT indexdef FROM pg_indexes WHERE tablename = 'entries' AND indexdef LIKE '%(%id)' ORDER BY 1",
+    );
+    const columns = rows.map(({ indexdef }) => indexdef.replace(/.*\((.*)\)/, '$1'));
+    expect(columns.toSorted()).toEqual(['account_id, id', 'transfer_id, account_id']);
   });
 });
 
@@ -87,7 +113,7 @@ describe('permissions of the user the API runs with', () => {
     'DELETE FROM transfers',
     'DELETE FROM accounts',
     'UPDATE accounts SET allow_negative = true',
-    "INSERT INTO accounts (name, currency, balance) VALUES ('Free money', 'BRL', 100)",
+    'INSERT INTO account_balances (account_id, part, allow_negative, balance) SELECT id, 99, true, 100 FROM accounts',
     'ALTER TABLE entries DISABLE TRIGGER ALL',
   ])('cannot run: %s', async (statement) => {
     await expect(app.query(statement)).rejects.toThrow(/permission denied|must be owner/);

@@ -25,7 +25,10 @@ export async function createTransfer(
       }
       return { transfer: await existing(transaction, claim.transferId), replayed: true };
     }
-    return { transfer: await post(transaction, claim.transferId, entries), replayed: false };
+    const { transferId: id, createdAt } = claim;
+    const transfer = { id, description, reversesId: null, entries, createdAt };
+    await post(transaction, transfer);
+    return { transfer, replayed: false };
   });
 }
 
@@ -33,23 +36,26 @@ export async function createTransfer(
 export async function reverseTransfer(transactions: TransactionRunner, id: string): Promise<TransferResult> {
   return transactions.run(async (transaction) => {
     const entries = reversalOf(await existing(transaction, id));
-    const claim = await transaction.claimReversal(id, `Reversal of ${id}`);
-    const transfer = claim.claimed
-      ? await post(transaction, claim.transferId, entries)
-      : await existing(transaction, claim.transferId);
-    return { transfer, replayed: !claim.claimed };
+    const description = `Reversal of ${id}`;
+    const claim = await transaction.claimReversal(id, description);
+    if (!claim.claimed) {
+      return { transfer: await existing(transaction, claim.transferId), replayed: true };
+    }
+    const { transferId, createdAt } = claim;
+    const transfer = { id: transferId, description, reversesId: id, entries, createdAt };
+    await post(transaction, transfer);
+    return { transfer, replayed: false };
   });
 }
 
-async function post(transaction: LedgerTransaction, transferId: string, entries: Entry[]): Promise<Transfer> {
+async function post(transaction: LedgerTransaction, transfer: Transfer): Promise<void> {
+  const { entries } = transfer;
   const accounts = await transaction.accountsForUpdate(entries.map((entry) => entry.accountId));
   const balances = applyEntries(entries, accounts);
-  await transaction.record(transferId, entries, balances);
+  await transaction.record(transfer.id, entries, balances);
 
-  const transfer = await existing(transaction, transferId);
   const [{ currency }] = [...balances.values()] as [Money];
   await transaction.enqueue(transferPosted(transfer, currency));
-  return transfer;
 }
 
 async function existing(transaction: LedgerTransaction, id: string): Promise<Transfer> {
