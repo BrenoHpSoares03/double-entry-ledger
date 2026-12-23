@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import type { Block } from '../../src/application/chain.ts';
 import type { EventMessage } from '../../src/application/events.ts';
 import type {
   AccountRegistry,
+  ChainReader,
+  ChainTransaction,
+  ChainWriter,
   Claim,
   LedgerReader,
   LedgerTransaction,
@@ -19,14 +23,18 @@ type State = {
   accounts: Map<string, Account>;
   transfers: Map<string, StoredTransfer>;
   events: EventMessage[];
+  unsealed: string[];
+  blocks: { block: Block; transferIds: string[] }[];
 };
 
 /**
  * The ledger's ports without a database. It runs one transaction at a time on a copy of the data, and keeps
  * the copy only if the work succeeds. The specs in test/specs hold it to the same behaviour as PostgreSQL.
  */
-export class InMemoryLedger implements AccountRegistry, LedgerReader, TransactionRunner, Outbox {
-  #state: State = { accounts: new Map(), transfers: new Map(), events: [] };
+export class InMemoryLedger
+  implements AccountRegistry, LedgerReader, TransactionRunner, Outbox, ChainWriter, ChainReader
+{
+  #state: State = { accounts: new Map(), transfers: new Map(), events: [], unsealed: [], blocks: [] };
   #last: Promise<unknown> = Promise.resolve();
 
   async openAccount({ name, currency, allowNegative }: NewAccount): Promise<Account> {
@@ -69,12 +77,33 @@ export class InMemoryLedger implements AccountRegistry, LedgerReader, Transactio
     return batch.length;
   }
 
+  async readBlocks(afterHeight: number, limit: number): Promise<{ block: Block; transfers: Transfer[] }[]> {
+    return this.#state.blocks.slice(afterHeight, afterHeight + limit).map(({ block, transferIds }) => ({
+      block,
+      transfers: transferIds.map((id) => withoutKey(this.#state.transfers.get(id)) as Transfer),
+    }));
+  }
+
+  async countUnsealed(): Promise<{ waiting: number; missing: number }> {
+    return { waiting: this.#state.unsealed.length, missing: 0 };
+  }
+
   run<T>(work: (transaction: LedgerTransaction) => Promise<T>): Promise<T> {
+    return this.#inTurn(work);
+  }
+
+  extend<T>(work: (transaction: ChainTransaction) => Promise<T>): Promise<T> {
+    return this.#inTurn(work);
+  }
+
+  #inTurn<T>(work: (transaction: InMemoryTransaction) => Promise<T>): Promise<T> {
     const result = this.#last.then(async () => {
       const copy = {
         accounts: new Map(this.#state.accounts),
         transfers: new Map(this.#state.transfers),
         events: [...this.#state.events],
+        unsealed: [...this.#state.unsealed],
+        blocks: [...this.#state.blocks],
       };
       const answer = await work(new InMemoryTransaction(copy));
       this.#state = copy;
@@ -85,7 +114,7 @@ export class InMemoryLedger implements AccountRegistry, LedgerReader, Transactio
   }
 }
 
-class InMemoryTransaction implements LedgerTransaction {
+class InMemoryTransaction implements LedgerTransaction, ChainTransaction {
   readonly #state: State;
 
   constructor(state: State) {
@@ -130,6 +159,19 @@ class InMemoryTransaction implements LedgerTransaction {
     this.#state.events.push(event);
   }
 
+  async takeUnsealed(limit: number): Promise<Transfer[]> {
+    const ids = this.#state.unsealed.splice(0, limit);
+    return ids.map((id) => withoutKey(this.#state.transfers.get(id)) as Transfer);
+  }
+
+  async lastBlock(): Promise<Block | undefined> {
+    return this.#state.blocks.at(-1)?.block;
+  }
+
+  async append(block: Block, transferIds: string[]): Promise<void> {
+    this.#state.blocks.push({ block, transferIds });
+  }
+
   #claim(
     isSame: (transfer: StoredTransfer) => boolean,
     fields: Pick<StoredTransfer, 'key' | 'requestHash' | 'description' | 'reversesId'>,
@@ -139,6 +181,7 @@ class InMemoryTransaction implements LedgerTransaction {
     const id = randomUUID();
     const createdAt = new Date();
     this.#state.transfers.set(id, { id, ...fields, entries: [], createdAt });
+    this.#state.unsealed.push(id);
     return { claimed: true, transferId: id, createdAt };
   }
 }

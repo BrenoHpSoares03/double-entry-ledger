@@ -1,9 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import type { EventPublisher, Outbox } from './ports.ts';
 
-export type RelayOptions = {
-  batchSize: number;
-  /** How long to rest when there is nothing left to publish. */
+export type LoopOptions = {
+  /** How long to rest when there is nothing left to do. */
   idleMs: number;
   /** The first wait after a failure. It doubles each time, up to `maxBackoffMs`. */
   backoffMs: number;
@@ -11,20 +9,19 @@ export type RelayOptions = {
   onError: (error: unknown) => void;
 };
 
-/** Publishes waiting events until `signal` aborts. A failure leaves them waiting for the next attempt. */
-export async function runRelay(
-  outbox: Outbox,
-  publisher: EventPublisher,
+/** Repeats `work` until `signal` aborts. `work` answers whether there is more to do right away. */
+export async function keepWorking(
+  work: () => Promise<boolean>,
   signal: AbortSignal,
-  { batchSize, idleMs, backoffMs, maxBackoffMs, onError }: RelayOptions,
+  { idleMs, backoffMs, maxBackoffMs, onError }: LoopOptions,
 ): Promise<void> {
   let failures = 0;
   while (!signal.aborted) {
     let rest = 0;
     try {
-      const delivered = await outbox.deliver(batchSize, (events) => publisher.publish(events));
+      const more = await work();
       failures = 0;
-      if (delivered < batchSize) rest = idleMs;
+      if (!more) rest = idleMs;
     } catch (error) {
       onError(error);
       rest = Math.min(maxBackoffMs, backoffMs * 2 ** failures++);

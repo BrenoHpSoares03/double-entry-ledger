@@ -6,7 +6,8 @@ seconds the test stops Kafka for a minute. When the payments end, it compares ev
 every transfer with the events in Kafka.
 
 The clients, the API, the relay, PostgreSQL and Kafka shared one machine with 4 virtual CPUs, so another machine will
-give other numbers.
+give other numbers. They come from before [blocks](adr/0008-hash-chained-blocks.md) existed, which did not change the
+throughput of short runs.
 
 ## One million transfers
 

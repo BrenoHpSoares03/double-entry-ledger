@@ -24,30 +24,36 @@ export function toAccount(row: AccountRow): Account {
   };
 }
 
-export async function selectTransfer(db: Pool | Client, id: string): Promise<Transfer | undefined> {
-  const { rows } = await db.query<{
-    id: string;
-    description: string;
-    reverses_id: string | null;
-    created_at: Date;
-    account_id: string;
-    amount: string;
-  }>(
+type TransferRow = {
+  id: string;
+  description: string;
+  reverses_id: string | null;
+  created_at: Date;
+  account_id: string;
+  amount: string;
+};
+
+/** In no particular order. Ids that do not exist are left out. */
+export async function selectTransfers(db: Pool | Client, ids: string[]): Promise<Transfer[]> {
+  const { rows } = await db.query<TransferRow>(
     `SELECT t.id, t.description, t.reverses_id, t.created_at, e.account_id, e.amount
      FROM transfers t JOIN entries e ON e.transfer_id = t.id
-     WHERE t.id = $1 ORDER BY e.id`,
-    [id],
+     WHERE t.id = ANY ($1::uuid[]) ORDER BY e.id`,
+    [ids],
   );
-  const first = rows[0];
-  return (
-    first && {
-      id: first.id,
-      description: first.description,
-      reversesId: first.reverses_id,
-      createdAt: first.created_at,
-      entries: rows.map((row) => ({ accountId: row.account_id, amount: BigInt(row.amount) })),
-    }
-  );
+  const transfers = new Map<string, Transfer>();
+  for (const row of rows) {
+    const { id, description, reverses_id: reversesId, created_at: createdAt } = row;
+    const transfer = transfers.get(id) ?? { id, description, reversesId, createdAt, entries: [] };
+    transfer.entries.push({ accountId: row.account_id, amount: BigInt(row.amount) });
+    transfers.set(id, transfer);
+  }
+  return [...transfers.values()];
+}
+
+export async function selectTransfer(db: Pool | Client, id: string): Promise<Transfer | undefined> {
+  const [transfer] = await selectTransfers(db, [id]);
+  return transfer;
 }
 
 export class PostgresLedgerReader implements LedgerReader {

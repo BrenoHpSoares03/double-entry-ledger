@@ -6,13 +6,14 @@ type StringProducer = Producer<string, string, string, string>;
 
 export class KafkaPublisher implements EventPublisher {
   readonly #brokers: string[];
-  readonly #topic: string;
+  readonly #topics: Record<string, string>;
   readonly #deadlineMs: number;
   #producer: StringProducer | undefined;
 
-  constructor(brokers: string[], topic: string, { deadlineMs = 5_000 } = {}) {
+  /** `topics` has the topic of each type of event. */
+  constructor(brokers: string[], topics: Record<string, string>, { deadlineMs = 5_000 } = {}) {
     this.#brokers = brokers;
-    this.#topic = topic;
+    this.#topics = topics;
     this.#deadlineMs = deadlineMs;
   }
 
@@ -21,7 +22,7 @@ export class KafkaPublisher implements EventPublisher {
     this.#producer ??= this.#connect();
     const producer = this.#producer;
     const messages = events.map(({ id, type, key, payload }) => ({
-      topic: this.#topic,
+      topic: this.#topicOf(type),
       key,
       value: JSON.stringify(payload),
       headers: { id, type },
@@ -43,6 +44,12 @@ export class KafkaPublisher implements EventPublisher {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  #topicOf(type: string): string {
+    const topic = this.#topics[type];
+    if (!topic) throw new Error(`No topic for events of type ${type}`);
+    return topic;
   }
 
   async close(): Promise<void> {

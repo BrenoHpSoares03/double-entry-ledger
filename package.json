@@ -12,6 +12,8 @@
     "dev": "npm run build && (tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch --enable-source-maps --env-file-if-exists=.env dist/server.js)",
     "start": "node --enable-source-maps --env-file-if-exists=.env dist/server.js",
     "relay": "node --enable-source-maps --env-file-if-exists=.env dist/relay.js",
+    "sealer": "node --enable-source-maps --env-file-if-exists=.env dist/sealer.js",
+    "verify": "node --enable-source-maps --env-file-if-exists=.env dist/verify.js",
     "migrate": "node --env-file-if-exists=.env src/migrate.ts",
     "typecheck": "tsc",
     "lint": "biome check",

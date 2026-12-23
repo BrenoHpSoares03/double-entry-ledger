@@ -76,12 +76,13 @@ services:
   create-topic:
     image: apache/kafka:4.1.1
     command:
-      - /opt/kafka/bin/kafka-topics.sh
-      - --bootstrap-server=kafka:19092
-      - --create
-      - --if-not-exists
-      - --topic=ledger.transfers
-      - --partitions=3
+      - sh
+      - -c
+      # Block hashes are kept forever, in a single partition so that they stay in order.
+      - |
+        create="/opt/kafka/bin/kafka-topics.sh --bootstrap-server=kafka:19092 --create --if-not-exists"
+        $$create --topic=ledger.transfers --partitions=3 &&
+        $$create --topic=ledger.blocks --partitions=1 --config retention.ms=-1
     depends_on:
       kafka:
         condition: service_healthy
@@ -98,6 +99,19 @@ services:
       migrate:
         condition: service_completed_successfully
       create-topic:
+        condition: service_completed_successfully
+
+  sealer:
+    build: .
+    init: true
+    command: ["node", "--enable-source-maps", "dist/sealer.js"]
+    environment:
+      SEALER_DATABASE_URL: postgres://ledger_sealer:ledger_sealer@postgres:5432/ledger
+      # Only for `docker compose exec sealer node dist/verify.js`.
+      KAFKA_BROKERS: kafka:19092
+    restart: on-failure
+    depends_on:
+      migrate:
         condition: service_completed_successfully
 
   # Only for the load test: npm run load

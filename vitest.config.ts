@@ -5,7 +5,7 @@ export default defineConfig({
     coverage: {
       include: ['src/**'],
       // These only start a process. The end-to-end tests run them.
-      exclude: ['src/server.ts', 'src/relay.ts', 'src/migrate.ts', 'src/config.ts'],
+      exclude: ['src/*.ts'],
       thresholds: { statements: 95, branches: 95, functions: 95, lines: 95 },
     },
     projects: [

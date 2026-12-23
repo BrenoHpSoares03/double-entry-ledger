@@ -5,6 +5,7 @@ import type { AccountState } from '../../domain/account.ts';
 import { Money } from '../../domain/money.ts';
 import type { Entry, Transfer } from '../../domain/transfer.ts';
 import { selectTransfer } from './ledger-reader.ts';
+import { insertEvent } from './outbox.ts';
 import type { Client } from './pool.ts';
 
 export type AccountLock = 'FOR NO KEY UPDATE OF b' | '';
@@ -105,12 +106,8 @@ export class PostgresLedgerTransaction implements LedgerTransaction {
     return selectTransfer(this.#client, id);
   }
 
-  async enqueue({ id, type, key, payload }: EventMessage): Promise<void> {
-    await this.#query(
-      'enqueue-event',
-      'INSERT INTO outbox (event_id, type, key, payload) VALUES ($1, $2, $3, $4)',
-      [id, type, key, payload],
-    );
+  enqueue(event: EventMessage): Promise<void> {
+    return insertEvent(this.#client, event);
   }
 
   /** PostgreSQL keeps a named statement for the whole connection, instead of parsing it for every transfer. */
