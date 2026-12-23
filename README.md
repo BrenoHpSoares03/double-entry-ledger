@@ -47,6 +47,9 @@ Amounts are strings of minor units, such as cents, because JSON numbers lose pre
 | The connection drops halfway            | Everything is one transaction, so nothing remains                                                      | [outages](test/integration/outages.test.ts)         |
 | The database is slow or full            | Bounded waits, then a 503 that is safe to retry                                                        | [outages](test/integration/outages.test.ts)         |
 
+Account locks are the default. Serializable isolation is also implemented, passes the same tests, and
+[was measured against them](docs/adr/0004-account-locks-by-default.md).
+
 ## How it is organised
 
 `src/domain` has the rules, `src/application` the use cases, and `src/adapters` everything that talks to
