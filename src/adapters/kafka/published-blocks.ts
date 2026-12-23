@@ -1,13 +1,14 @@
 import { Consumer, stringDeserializers } from '@platformatic/kafka';
 import type { PublishedBlocks } from '../../application/ports.ts';
+import type { KafkaConnection } from './topics.ts';
 
 /** Reads the block hashes that already left the database. */
 export class KafkaPublishedBlocks implements PublishedBlocks {
-  readonly #brokers: string[];
+  readonly #connection: KafkaConnection;
   readonly #topic: string;
 
-  constructor(brokers: string[], topic: string) {
-    this.#brokers = brokers;
+  constructor(connection: KafkaConnection, topic: string) {
+    this.#connection = connection;
     this.#topic = topic;
   }
 
@@ -16,7 +17,8 @@ export class KafkaPublishedBlocks implements PublishedBlocks {
     const consumer = new Consumer({
       clientId: 'double-entry-ledger-verify',
       groupId: `verify-${crypto.randomUUID()}`,
-      bootstrapBrokers: this.#brokers,
+      bootstrapBrokers: this.#connection.brokers,
+      ...(this.#connection.tls && { tls: {} }),
       deserializers: stringDeserializers,
       connectTimeout: 5_000,
       retries: 1,

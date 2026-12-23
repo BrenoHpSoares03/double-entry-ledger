@@ -144,3 +144,11 @@ describe('migrations', () => {
     }
   });
 });
+
+describe('connections', () => {
+  it('refuses a server that does not encrypt, once it is given an authority', async () => {
+    const pool = createPool(appUrl, { ca: 'any certificate' });
+    await expect(pool.query('SELECT 1')).rejects.toThrow('does not support SSL');
+    await pool.end();
+  });
+});

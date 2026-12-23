@@ -8,7 +8,7 @@ import { monitorConfig } from './config.ts';
 
 const config = monitorConfig();
 const logger = new ConsoleLogger('Monitor', { json: true });
-const pool = createPool(config.databaseUrl, { max: 2, statementTimeoutMs: 60_000 });
+const pool = createPool(config.databaseUrl, { ca: config.databaseCa, max: 2, statementTimeoutMs: 60_000 });
 const monitor = new PostgresMonitor(pool);
 const metrics = new LedgerMetrics();
 const server = serveMetrics(metrics.registry, config.metricsPort);
