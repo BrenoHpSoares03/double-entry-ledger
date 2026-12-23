@@ -23,14 +23,18 @@ export interface AccountRegistry {
 
 /** Either this caller now owns the transfer id, or someone already recorded that transfer. */
 export type Claim =
-  { claimed: true; transferId: string } | { claimed: false; transferId: string; requestHash: string | null };
+  | { claimed: true; transferId: string; createdAt: Date }
+  | { claimed: false; transferId: string; requestHash: string | null };
 
 /** The steps of one atomic unit of work. */
 export interface LedgerTransaction {
   /** A second caller with the same key waits here until the first one commits or fails. */
   claimKey(key: string, requestHash: string, description: string): Promise<Claim>;
   claimReversal(originalId: string, description: string): Promise<Claim>;
-  /** The accounts returned cannot be changed by anyone else until the transaction ends. */
+  /**
+   * The balances returned cannot be changed by anyone else until the transaction ends. An account that may go
+   * negative can come with only part of its balance, because no rule depends on the whole.
+   */
   accountsForUpdate(ids: string[]): Promise<Map<string, AccountState>>;
   record(transferId: string, entries: Entry[], balances: Map<string, Money>): Promise<void>;
   findTransfer(id: string): Promise<Transfer | undefined>;

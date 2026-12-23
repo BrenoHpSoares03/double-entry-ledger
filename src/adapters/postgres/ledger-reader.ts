@@ -59,7 +59,11 @@ export class PostgresLedgerReader implements LedgerReader {
 
   findAccount(id: string): Promise<Account | undefined> {
     return reportingOutages(async () => {
-      const { rows } = await this.#pool.query<AccountRow>('SELECT * FROM accounts WHERE id = $1', [id]);
+      const { rows } = await this.#pool.query<AccountRow>(
+        `SELECT a.*, (SELECT sum(b.balance) FROM account_balances b WHERE b.account_id = a.id) AS balance
+         FROM accounts a WHERE a.id = $1`,
+        [id],
+      );
       return rows[0] && toAccount(rows[0]);
     });
   }

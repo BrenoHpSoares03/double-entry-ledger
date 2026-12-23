@@ -74,8 +74,22 @@ An event can arrive more than once and out of order, so consumers must ignore an
 | Kafka is down                           | Events wait in [an outbox](docs/adr/0006-events-through-an-outbox.md), and transfers go on             | [events](test/e2e/events.test.ts)                   |
 | The relay dies after publishing         | The event is sent again with the same id                                                               | [outbox](test/integration/outbox.test.ts)           |
 
+| One account takes part in every transfer | [Its balance is split](docs/adr/0007-split-busy-balances.md) into parts with their own locks | [concurrency](test/integration/concurrency.test.ts) |
+
 Account locks are the default. Serializable isolation is also implemented, passes the same tests, and
 [was measured against them](docs/adr/0004-account-locks-by-default.md).
+
+## Under load
+
+One million transfers from 200 clients, with Kafka stopped for a minute on the way, on a machine with 4 virtual CPUs:
+
+- No cent and no event was lost.
+- 853 transfers per second, with the clients, the API, PostgreSQL and Kafka on that same machine.
+- 95% of transfers took less than 345 ms with the machine full, and less than 30 ms at a steady 500 to 700 per second.
+- Splitting the fee account's balance raised its limit from about 560 to about 1,950 transfers per second, measured
+  without HTTP.
+
+[How it was measured](docs/load-test.md), including the goal it missed.
 
 ## How it is organised
 
@@ -105,6 +119,8 @@ npm run dev
 | `npm test`              | The unit tests, and the same specs plus concurrency, outages and Kafka                           | `docker compose up -d --wait postgres kafka`    |
 | `npm run test:coverage` | The same as `npm test`, with coverage                                                            | `docker compose up -d --wait postgres kafka`    |
 | `npm run test:e2e`      | A client's journey through the running containers, over HTTP and Kafka, including a Kafka outage | `docker compose up --build -d --wait api relay` |
+
+`npm run load` runs the load test against the running containers.
 
 The build fails when unit tests alone cover less than 100% of the domain and use cases, or when all tests cover less
 than 95% of the code. The in-memory ledger and PostgreSQL pass [the same specs](test/specs), so the fast tests

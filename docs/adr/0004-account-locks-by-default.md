@@ -38,4 +38,4 @@ account, locks finish every transfer, while serializable wastes work on retries 
 - Locks only protect the rows that are locked. A future rule that spans rows a transfer does not lock, such as a
   limit per customer over several accounts, would need its own lock or serializable isolation.
 - Locks must always be taken in id order. Skipping that brings deadlocks back.
-- One busy account still limits throughput to a fraction of the rest. Splitting its balance is the next step.
+- One busy account still limits throughput to a fraction of the rest, unless [its balance is split](0007-split-busy-balances.md).

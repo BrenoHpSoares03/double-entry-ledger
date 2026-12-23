@@ -100,6 +100,15 @@ services:
       create-topic:
         condition: service_completed_successfully
 
+  # Only for the load test: npm run load
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [load]
+    environment:
+      API_URL: http://api:3000
+    volumes:
+      - ./load:/load:ro
+
 volumes:
   kafka-data:
   postgres-data:

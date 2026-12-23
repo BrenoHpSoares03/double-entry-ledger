@@ -14,7 +14,7 @@ export class LockingTransactions implements TransactionRunner {
   run<T>(work: (transaction: LedgerTransaction) => Promise<T>): Promise<T> {
     return reportingOutages(() =>
       withTransaction(this.#pool, (client) =>
-        work(new PostgresLedgerTransaction(client, 'FOR NO KEY UPDATE')),
+        work(new PostgresLedgerTransaction(client, 'FOR NO KEY UPDATE OF b')),
       ),
     );
   }
