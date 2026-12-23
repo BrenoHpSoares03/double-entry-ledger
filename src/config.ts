@@ -1,14 +1,17 @@
 import { z } from 'zod';
 
+const metricsPort = z.coerce.number().int().positive().default(9464);
+
 export function serverConfig() {
-  const { DATABASE_URL, PORT, CONCURRENCY } = z
+  const { DATABASE_URL, PORT, METRICS_PORT, CONCURRENCY } = z
     .object({
       DATABASE_URL: z.url(),
       PORT: z.coerce.number().int().positive().default(3000),
+      METRICS_PORT: metricsPort,
       CONCURRENCY: z.enum(['locking', 'serializable']).default('locking'),
     })
     .parse(process.env);
-  return { databaseUrl: DATABASE_URL, port: PORT, concurrency: CONCURRENCY };
+  return { databaseUrl: DATABASE_URL, port: PORT, metricsPort: METRICS_PORT, concurrency: CONCURRENCY };
 }
 
 /** Migrations run as the owner of the tables. The API's own user cannot change them. */
@@ -32,6 +35,13 @@ export function relayConfig() {
 export function sealerConfig() {
   const { SEALER_DATABASE_URL } = z.object({ SEALER_DATABASE_URL: z.url() }).parse(process.env);
   return { databaseUrl: SEALER_DATABASE_URL };
+}
+
+export function monitorConfig() {
+  const { MONITOR_DATABASE_URL, METRICS_PORT } = z
+    .object({ MONITOR_DATABASE_URL: z.url(), METRICS_PORT: metricsPort })
+    .parse(process.env);
+  return { databaseUrl: MONITOR_DATABASE_URL, metricsPort: METRICS_PORT };
 }
 
 /** The sealer's user can read the whole chain, and cannot change what is already in it. */

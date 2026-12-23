@@ -45,6 +45,7 @@ Every transfer is announced on the Kafka topic `ledger.transfers`, at `localhost
   "type": "TransferPosted",
   "version": 1,
   "occurredAt": "2026-12-23T12:00:00.000Z",
+  "requestId": "<x-request-id of the request>",
   "data": {
     "transferId": "<transfer id>",
     "description": "Deposit",
@@ -70,6 +71,14 @@ docker compose exec sealer node dist/verify.js
 
 It works out the hash of every block again, compares it with the one published to Kafka, and names the first block that
 does not match.
+
+## Watch it
+
+Grafana is at `http://localhost:3001`, with a dashboard and alarms for the money, the events and the API.
+[ADR 9](docs/adr/0009-measure-the-books.md) lists the alarms and how each one was made to fire.
+
+Every answer has an `x-request-id` header. The same id is in the logs of the API, in the event, and in the logs of the
+relay.
 
 ## What can go wrong, and what stops it
 
@@ -107,12 +116,14 @@ One million transfers from 200 clients, with Kafka stopped for a minute on the w
 `src/domain` has the rules, `src/application` the use cases, and `src/adapters` everything that talks to
 PostgreSQL, Kafka or HTTP. Dependencies [point inwards](docs/adr/0001-one-service-with-ports.md), and a test enforces it.
 NestJS serves the HTTP adapter, and [stays out of the rules](docs/adr/0005-nestjs-at-the-edge-only.md). `src/server.ts` starts the API,
-`src/relay.ts` the process that publishes events, and `src/sealer.ts` the one that seals blocks.
+`src/relay.ts` the process that publishes events, `src/sealer.ts` the one that seals blocks, and `src/monitor.ts` the one
+that checks the books.
 
 ## Develop
 
 Needs Node.js 22.18 or newer. `npm run dev` compiles to `dist` and restarts the API on every change.
-After `npm run build`, `npm run relay` publishes events and `npm run sealer` seals blocks.
+After `npm run build`, `npm run relay` publishes events `npm run sealer` seals blocks and `npm run monitor` checks
+the books.
 
 ```sh
 npm ci
@@ -124,12 +135,12 @@ npm run dev
 
 ## Test
 
-| Command                 | What it runs                                                                                     | Needs                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
-| `npm run test:unit`     | Rules, use cases and HTTP answers on an in-memory ledger                                         | Nothing                                                |
-| `npm test`              | The unit tests, and the same specs plus concurrency, outages and Kafka                           | `docker compose up -d --wait postgres kafka`           |
-| `npm run test:coverage` | The same as `npm test`, with coverage                                                            | `docker compose up -d --wait postgres kafka`           |
-| `npm run test:e2e`      | A client's journey through the running containers, over HTTP and Kafka, including a Kafka outage | `docker compose up --build -d --wait api relay sealer` |
+| Command                 | What it runs                                                                                     | Needs                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `npm run test:unit`     | Rules, use cases and HTTP answers on an in-memory ledger                                         | Nothing                                                                |
+| `npm test`              | The unit tests, and the same specs plus concurrency, outages and Kafka                           | `docker compose up -d --wait postgres kafka`                           |
+| `npm run test:coverage` | The same as `npm test`, with coverage                                                            | `docker compose up -d --wait postgres kafka`                           |
+| `npm run test:e2e`      | A client's journey through the running containers, over HTTP and Kafka, including a Kafka outage | `docker compose up --build -d --wait api relay sealer monitor grafana` |
 
 `npm run load` runs the load test against the running containers.
 

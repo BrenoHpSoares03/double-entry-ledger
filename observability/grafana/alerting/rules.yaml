@@ -1,0 +1,128 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: ledger
+    folder: Ledger
+    interval: 10s
+    rules:
+      # Missing numbers are the job of the last rule, so the others stay quiet about them.
+      - uid: books-do-not-balance
+        title: The books do not balance
+        condition: above
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: Money appeared or vanished. Stop transfers, run the verify command, and compare entries with balances.
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 60, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: >-
+                (max(abs(ledger_imbalance)) or vector(0)) + max(ledger_accounts_out_of_balance)
+          - refId: above
+            datasourceUid: __expr__
+            model:
+              refId: above
+              type: threshold
+              expression: value
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+      - uid: events-stuck
+        title: Events are not reaching Kafka
+        condition: above
+        for: 15s
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: Transfers still work and events are safe in the outbox. Check Kafka and the relay.
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 60, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: >-
+                max(ledger_oldest_waiting_event_seconds)
+          - refId: above
+            datasourceUid: __expr__
+            model:
+              refId: above
+              type: threshold
+              expression: value
+              conditions: [{ evaluator: { type: gt, params: [30] } }]
+      - uid: sealing-stopped
+        title: Transfers are not being sealed
+        condition: above
+        for: 15s
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: Changes to unsealed transfers leave no trace. Check the sealer.
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 60, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: >-
+                max(ledger_oldest_unsealed_transfer_seconds)
+          - refId: above
+            datasourceUid: __expr__
+            model:
+              refId: above
+              type: threshold
+              expression: value
+              conditions: [{ evaluator: { type: gt, params: [60] } }]
+      - uid: many-errors
+        title: Many requests are failing
+        condition: above
+        for: 15s
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: More than 5% of the answers are errors of the ledger. Check the database and the logs of the API.
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 60, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: >-
+                (sum(rate(http_request_duration_seconds_count{status=~"5.."}[1m])) or vector(0)) / sum(rate(http_request_duration_seconds_count[1m]))
+          - refId: above
+            datasourceUid: __expr__
+            model:
+              refId: above
+              type: threshold
+              expression: value
+              conditions: [{ evaluator: { type: gt, params: [0.05] } }]
+      - uid: ledger-not-measured
+        title: The ledger is not being measured
+        condition: above
+        for: 30s
+        noDataState: Alerting
+        execErrState: Error
+        annotations:
+          summary: The API or the monitor is down, or the monitor cannot check the database, so the other alarms may be blind.
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 60, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: >-
+                max((time() - ledger_checked_timestamp_seconds > 180) or absent(ledger_checked_timestamp_seconds{check="books"}) or absent(ledger_checked_timestamp_seconds{check="queues"}) or (1 - min(up)))
+          - refId: above
+            datasourceUid: __expr__
+            model:
+              refId: above
+              type: threshold
+              expression: value
+              conditions: [{ evaluator: { type: gt, params: [0] } }]

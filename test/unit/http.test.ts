@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../../src/adapters/http/app.ts';
+import { buildApp, type RequestSummary } from '../../src/adapters/http/app.ts';
 import type { LedgerPorts } from '../../src/adapters/http/http.module.ts';
 import { LedgerUnavailable } from '../../src/application/ports.ts';
 import { httpSpecs } from '../specs/http.ts';
+import { drain } from '../specs/outbox.ts';
+import { fundedAccount } from '../support.ts';
 import { InMemoryLedger } from './in-memory-ledger.ts';
 
 const ledger = new InMemoryLedger();
@@ -66,5 +68,70 @@ describe('HTTP API when something fails', () => {
 
   it('reports ready when the ledger can serve requests', async () => {
     expect((await (await started(ports)).inject('/health/ready')).statusCode).toBe(200);
+  });
+});
+
+describe('request ids', () => {
+  const answered: RequestSummary[] = [];
+  const appWithLog = async () => {
+    const app = await buildApp(ports, { onAnswered: (request) => answered.push(request) });
+    return app.init();
+  };
+
+  it('keeps the id of a gateway, and carries it to the summary and to the event', async () => {
+    const app = await appWithLog();
+    const ana = await fundedAccount({ ...ports }, 10n);
+    const bruno = await fundedAccount({ ...ports }, 0n);
+    const headers = { 'x-request-id': 'gateway-42' };
+    const payload = {
+      description: 'Payment',
+      entries: [
+        { accountId: ana, amount: '-1' },
+        { accountId: bruno, amount: '1' },
+      ],
+    };
+    const created = await app.inject({
+      method: 'POST',
+      url: '/transfers',
+      headers: { ...headers, 'idempotency-key': randomUUID() },
+      payload,
+    });
+    const reversed = await app.inject({
+      method: 'POST',
+      url: `/transfers/${created.json().id}/reversal`,
+      headers,
+    });
+
+    expect(created.headers['x-request-id']).toBe('gateway-42');
+    expect(answered).toEqual([
+      {
+        requestId: 'gateway-42',
+        method: 'POST',
+        route: '/transfers',
+        status: 201,
+        seconds: expect.any(Number),
+      },
+      {
+        requestId: 'gateway-42',
+        method: 'POST',
+        route: '/transfers/:id/reversal',
+        status: 201,
+        seconds: expect.any(Number),
+      },
+    ]);
+    const events = await drain(ledger);
+    for (const { id } of [created.json(), reversed.json()]) {
+      expect(events.find(({ key }) => key === id)?.payload).toMatchObject({ requestId: 'gateway-42' });
+    }
+  });
+
+  it.each([undefined, 'has spaces', 'x'.repeat(65)])('makes its own id instead of %s', async (received) => {
+    const app = await appWithLog();
+    const response = await app.inject({
+      url: '/nothing-here',
+      headers: received ? { 'x-request-id': received } : {},
+    });
+    expect(response.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(answered.at(-1)).toMatchObject({ route: 'unknown', status: 404 });
   });
 });

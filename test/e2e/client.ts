@@ -15,7 +15,11 @@ export async function call(method: string, path: string, body?: object, key?: st
     },
     ...(body && { body: JSON.stringify(body) }),
   });
-  return { status: response.status, body: await response.json() };
+  return {
+    status: response.status,
+    requestId: response.headers.get('x-request-id'),
+    body: await response.json(),
+  };
 }
 
 export async function openAccount(name: string, allowNegative = false): Promise<string> {
