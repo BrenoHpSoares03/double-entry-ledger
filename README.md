@@ -2,7 +2,7 @@
 
 A double-entry ledger API that keeps balances exact under concurrent and repeated requests.
 
-This first step has the data model and the [rules PostgreSQL enforces](docs/adr/0002-rules-in-the-database-too.md).
+So far it has the [use cases](src/application) behind [ports](docs/adr/0001-one-service-with-ports.md), and the [rules PostgreSQL enforces](docs/adr/0002-rules-in-the-database-too.md).
 
 ## Develop
 
