@@ -62,19 +62,18 @@ An event can arrive more than once and out of order, so consumers must ignore an
 
 ## What can go wrong, and what stops it
 
-| Situation                               | Defence                                                                                                | Test                                                |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| Two payments spend the same balance     | Accounts are locked before their balance is read                                                       | [concurrency](test/integration/concurrency.test.ts) |
-| Ana pays Bruno while Bruno pays Ana     | Locks are always taken in id order, so there is no deadlock                                            | [concurrency](test/integration/concurrency.test.ts) |
-| The same request arrives twice          | A unique key [claimed inside the transaction](docs/adr/0003-idempotency-key-inside-the-transaction.md) | [concurrency](test/integration/concurrency.test.ts) |
-| A bug writes entries that do not add up | [PostgreSQL checks the sum at commit](docs/adr/0002-rules-in-the-database-too.md)                      | [database](test/integration/database.test.ts)       |
-| Someone edits the history               | Triggers, and a database user without that permission                                                  | [database](test/integration/database.test.ts)       |
-| The connection drops halfway            | Everything is one transaction, so nothing remains                                                      | [outages](test/integration/outages.test.ts)         |
-| The database is slow or full            | Bounded waits, then a 503 that is safe to retry                                                        | [outages](test/integration/outages.test.ts)         |
-| Kafka is down                           | Events wait in [an outbox](docs/adr/0006-events-through-an-outbox.md), and transfers go on             | [events](test/e2e/events.test.ts)                   |
-| The relay dies after publishing         | The event is sent again with the same id                                                               | [outbox](test/integration/outbox.test.ts)           |
-
-| One account takes part in every transfer | [Its balance is split](docs/adr/0007-split-busy-balances.md) into parts with their own locks | [concurrency](test/integration/concurrency.test.ts) |
+| Situation                                | Defence                                                                                                | Test                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| Two payments spend the same balance      | Accounts are locked before their balance is read                                                       | [concurrency](test/integration/concurrency.test.ts) |
+| Ana pays Bruno while Bruno pays Ana      | Locks are always taken in id order, so there is no deadlock                                            | [concurrency](test/integration/concurrency.test.ts) |
+| The same request arrives twice           | A unique key [claimed inside the transaction](docs/adr/0003-idempotency-key-inside-the-transaction.md) | [concurrency](test/integration/concurrency.test.ts) |
+| A bug writes entries that do not add up  | [PostgreSQL checks the sum at commit](docs/adr/0002-rules-in-the-database-too.md)                      | [database](test/integration/database.test.ts)       |
+| Someone edits the history                | Triggers, and a database user without that permission                                                  | [database](test/integration/database.test.ts)       |
+| The connection drops halfway             | Everything is one transaction, so nothing remains                                                      | [outages](test/integration/outages.test.ts)         |
+| The database is slow or full             | Bounded waits, then a 503 that is safe to retry                                                        | [outages](test/integration/outages.test.ts)         |
+| Kafka is down                            | Events wait in [an outbox](docs/adr/0006-events-through-an-outbox.md), and transfers go on             | [events](test/e2e/events.test.ts)                   |
+| The relay dies after publishing          | The event is sent again with the same id                                                               | [outbox](test/integration/outbox.test.ts)           |
+| One account takes part in every transfer | [Its balance is split](docs/adr/0007-split-busy-balances.md) into parts with their own locks           | [concurrency](test/integration/concurrency.test.ts) |
 
 Account locks are the default. Serializable isolation is also implemented, passes the same tests, and
 [was measured against them](docs/adr/0004-account-locks-by-default.md).
