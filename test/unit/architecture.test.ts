@@ -9,6 +9,7 @@ const ALLOWED: Record<string, string[]> = {
   domain: ['domain'],
   application: ['domain', 'application', 'node:crypto', 'node:timers/promises'],
   'adapters/kafka': ['application', 'adapters/kafka', '@platformatic/kafka'],
+  'adapters/metrics': ['adapters/metrics', 'prom-client', 'node:http'],
   'adapters/postgres': [
     'domain',
     'application',
@@ -22,6 +23,8 @@ const ALLOWED: Record<string, string[]> = {
     'application',
     'adapters/http',
     'zod',
+    'node:crypto',
+    'node:http',
     'fastify',
     'reflect-metadata',
     '@nestjs/common',

@@ -8,5 +8,6 @@ export default async function setup() {
   await pool.query("ALTER ROLE ledger_app LOGIN PASSWORD 'ledger_app'");
   await pool.query("ALTER ROLE ledger_relay LOGIN PASSWORD 'ledger_relay'");
   await pool.query("ALTER ROLE ledger_sealer LOGIN PASSWORD 'ledger_sealer'");
+  await pool.query("ALTER ROLE ledger_monitor LOGIN PASSWORD 'ledger_monitor'");
   await pool.end();
 }

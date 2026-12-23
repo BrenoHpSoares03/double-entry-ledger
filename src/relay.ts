@@ -19,7 +19,13 @@ pool.on('error', (error) => logger.error(error));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => stop.abort());
 
 logger.log(`Publishing to ${Object.values(TOPICS).join(' and ')}`);
-const publishBatch = () => outbox.deliver(BATCH_SIZE, (events) => publisher.publish(events));
+const publishBatch = () =>
+  outbox.deliver(BATCH_SIZE, async (events) => {
+    await publisher.publish(events);
+    for (const { id: eventId, type, key, payload } of events) {
+      logger.log({ eventId, type, key, requestId: (payload as { requestId?: string }).requestId });
+    }
+  });
 await keepWorking(async () => (await publishBatch()) === BATCH_SIZE, stop.signal, {
   idleMs: 200,
   backoffMs: 250,

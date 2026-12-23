@@ -1,15 +1,51 @@
+import { randomUUID } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 import 'reflect-metadata';
 import { ConsoleLogger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { httpModule, type LedgerPorts } from './http.module.ts';
 
-export function buildApp(
+/** What is worth recording about a request. It leaves out anything a client wrote, except the id it chose. */
+export type RequestSummary = {
+  requestId: string;
+  method: string;
+  /** The pattern, such as /accounts/:id. */
+  route: string;
+  status: number;
+  seconds: number;
+};
+
+export async function buildApp(
   ports: LedgerPorts,
-  options: { logger?: boolean } = {},
+  {
+    logger = false,
+    onAnswered = () => {},
+  }: { logger?: boolean; onAnswered?: (request: RequestSummary) => void } = {},
 ): Promise<NestFastifyApplication> {
-  return NestFactory.create<NestFastifyApplication>(httpModule(ports), new FastifyAdapter(), {
-    logger: options.logger ? new ConsoleLogger({ json: true }) : false,
+  const adapter = new FastifyAdapter({ genReqId: requestIdOf });
+  adapter
+    .getInstance()
+    .addHook('onRequest', async (request, reply) => {
+      reply.header('x-request-id', request.id);
+    })
+    .addHook('onResponse', async (request, reply) => {
+      onAnswered({
+        requestId: request.id,
+        method: request.method,
+        route: request.routeOptions.url ?? 'unknown',
+        status: reply.statusCode,
+        seconds: reply.elapsedTime / 1_000,
+      });
+    });
+  return NestFactory.create<NestFastifyApplication>(httpModule(ports), adapter, {
+    logger: logger ? new ConsoleLogger({ json: true }) : false,
     abortOnError: false,
   });
+}
+
+/** Keeps the id a gateway already gave to the request, so its logs and ours can be matched. */
+function requestIdOf({ headers }: Pick<IncomingMessage, 'headers'>): string {
+  const received = headers['x-request-id'];
+  return typeof received === 'string' && /^[\w-]{1,64}$/.test(received) ? received : randomUUID();
 }

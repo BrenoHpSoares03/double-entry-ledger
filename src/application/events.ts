@@ -9,14 +9,16 @@ export type EventMessage = { id: string; type: string; key: string; payload: obj
  * The public contracts of the ledger. Adding a field is safe. Removing or changing one needs a new version, because
  * other systems depend on these shapes.
  */
-export function transferPosted(transfer: Transfer, currency: string): EventMessage {
-  return event('TransferPosted', transfer.id, transfer.createdAt, {
+export function transferPosted(transfer: Transfer, currency: string, requestId?: string): EventMessage {
+  const message = event('TransferPosted', transfer.id, transfer.createdAt, {
     transferId: transfer.id,
     description: transfer.description,
     reversesId: transfer.reversesId,
     currency,
     entries: transfer.entries.map(({ accountId, amount }) => ({ accountId, amount: amount.toString() })),
   });
+  // Links the event to the request that caused it, across the logs of every service.
+  return { ...message, payload: { ...message.payload, ...(requestId && { requestId }) } };
 }
 
 /** Keeps a copy of the block's hash outside the database, where whoever can rewrite one cannot rewrite the other. */

@@ -14,11 +14,13 @@ export type AccountLock = 'FOR NO KEY UPDATE OF b' | '';
 export class PostgresLedgerTransaction implements LedgerTransaction {
   readonly #client: Client;
   readonly #accountLock: AccountLock;
+  readonly #onRead: (seconds: number) => void;
   /** Which part of each balance this transaction works on. */
   readonly #parts = new Map<string, number>();
 
-  constructor(client: Client, accountLock: AccountLock) {
+  constructor(client: Client, accountLock: AccountLock, onRead: (seconds: number) => void = () => {}) {
     this.#client = client;
+    this.#onRead = onRead;
     this.#accountLock = accountLock;
   }
 
@@ -52,6 +54,7 @@ export class PostgresLedgerTransaction implements LedgerTransaction {
    * An account that is split gives a random part of its balance, so rivals mostly lock different rows.
    */
   async accountsForUpdate(ids: string[]): Promise<Map<string, AccountState>> {
+    const started = performance.now();
     const { rows } = await this.#query<{
       id: string;
       currency: string;
@@ -65,6 +68,7 @@ export class PostgresLedgerTransaction implements LedgerTransaction {
        WHERE a.id = ANY ($1::uuid[]) ORDER BY a.id ${this.#accountLock}`,
       [ids, Math.random()],
     );
+    this.#onRead((performance.now() - started) / 1_000);
     for (const { id, part } of rows) this.#parts.set(id, part);
     return new Map(
       rows.map((row) => [

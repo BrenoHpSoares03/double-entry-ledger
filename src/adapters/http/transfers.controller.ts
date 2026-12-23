@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpStatus, Inject, Param, Post, Res } from '@nestjs/common';
-import type { FastifyReply } from 'fastify';
+import { Body, Controller, Get, HttpStatus, Inject, Param, Post, Req, Res } from '@nestjs/common';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { LedgerReader, TransactionRunner } from '../../application/ports.ts';
 import { getTransfer } from '../../application/queries.ts';
 import { createTransfer, reverseTransfer, type TransferResult } from '../../application/transfers.ts';
@@ -22,9 +22,10 @@ export class TransfersController {
   async create(
     @IdempotencyKey() idempotencyKey: string,
     @Body({ schema: newTransfer }) body: NewTransferBody,
+    @Req() { id: requestId }: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    return answer(await createTransfer(this.#transactions, { idempotencyKey, ...body }), reply);
+    return answer(await createTransfer(this.#transactions, { idempotencyKey, ...body, requestId }), reply);
   }
 
   @Get(':id')
@@ -35,9 +36,10 @@ export class TransfersController {
   @Post(':id/reversal')
   async reverse(
     @Param('id', { schema: id }) transferId: string,
+    @Req() { id: requestId }: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    return answer(await reverseTransfer(this.#transactions, transferId), reply);
+    return answer(await reverseTransfer(this.#transactions, transferId, requestId), reply);
   }
 }
 

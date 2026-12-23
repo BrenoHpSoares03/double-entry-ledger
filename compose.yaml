@@ -114,6 +114,40 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  monitor:
+    build: .
+    init: true
+    command: ["node", "--enable-source-maps", "dist/monitor.js"]
+    environment:
+      MONITOR_DATABASE_URL: postgres://ledger_monitor:ledger_monitor@postgres:5432/ledger
+    restart: on-failure
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./observability/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+
+  # Dashboards at http://localhost:3001, open to read without a login.
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/ledger.json
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./observability/grafana:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+
   # Only for the load test: npm run load
   k6:
     image: grafana/k6:2.4.0
