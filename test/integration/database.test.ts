@@ -120,6 +120,56 @@ describe('permissions of the user the API runs with', () => {
   });
 });
 
+describe('what the user of the API could try to get around the rules', () => {
+  it('cannot hide the real entries behind a temporary table of the same name', async () => {
+    await expect(app.query('CREATE TEMPORARY TABLE entries (transfer_id uuid)')).rejects.toThrow(
+      'permission denied to create temporary tables',
+    );
+  });
+
+  it('checks the real entries even when a temporary table has the same name', async () => {
+    const [ana, bruno] = [await openAccount(), await openAccount()];
+    const write = withTransaction(owner, async (client) => {
+      await client.query('CREATE TEMPORARY TABLE entries (transfer_id uuid, account_id uuid, amount bigint)');
+      const { rows } = await client.query(
+        `INSERT INTO transfers (idempotency_key, request_hash, description)
+         VALUES ($1, 'hash', 'Hidden') RETURNING id`,
+        [randomUUID()],
+      );
+      const hidden = 'INSERT INTO pg_temp.entries VALUES ($1, $2, -1), ($1, $3, 1)';
+      await client.query(hidden, [rows[0].id, ana, bruno]);
+      await client.query('INSERT INTO public.entries (transfer_id, account_id, amount) VALUES ($1, $2, 5)', [
+        rows[0].id,
+        ana,
+      ]);
+    });
+    await expect(write).rejects.toThrow('does not sum to zero');
+  });
+
+  it('cannot add entries to a transfer that was already recorded', async () => {
+    const accounts = await Promise.all(Array.from({ length: 4 }, () => openAccount()));
+    const [ana, bruno, carla, davi] = accounts as [string, string, string, string];
+    await writeTransfer(owner, [
+      [ana, -100],
+      [bruno, 100],
+    ]);
+    const add = app.query(
+      `INSERT INTO entries (transfer_id, account_id, amount)
+       SELECT transfer_id, added.account, added.amount
+       FROM entries, (VALUES ($2::uuid, -1), ($3::uuid, 1)) AS added (account, amount) WHERE account_id = $1`,
+      [ana, carla, davi],
+    );
+    await expect(add).rejects.toThrow('was already recorded');
+  });
+
+  it('cannot put transfers in the queue of the sealer', async () => {
+    const { rows } = await app.query(
+      "SELECT has_function_privilege('queue_for_sealing()', 'EXECUTE') AS allowed",
+    );
+    expect(rows[0].allowed).toBe(false);
+  });
+});
+
 describe('permissions of the user the relay runs with', () => {
   it.each([
     'SELECT 1 FROM accounts',
@@ -139,6 +189,40 @@ describe('migrations', () => {
       const applied = await Promise.all(Array.from({ length: 5 }, () => migrate(pool)));
       expect(applied.filter((files) => files.length > 0)).toHaveLength(1);
     } finally {
+      await pool.end();
+      await database.drop();
+    }
+  });
+});
+
+describe('passwords', () => {
+  it('reach PostgreSQL already hashed, so they cannot end up in its log', async () => {
+    const password = 'does-not-leave-this-process';
+    const statements: string[] = [];
+    const database = await temporaryDatabase();
+    const pool = createPool(database.ownerUrl);
+    const role = `test_${randomUUID().replaceAll('-', '')}`;
+    pool.on('connect', (client) => {
+      const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+      client.query = ((...args: unknown[]) => {
+        statements.push(JSON.stringify(args[0]));
+        return query(...args);
+      }) as typeof client.query;
+    });
+    try {
+      await pool.query(`CREATE ROLE ${role}`);
+      await migrate(pool, { [role]: password });
+
+      const url = new URL(database.ownerUrl);
+      url.username = role;
+      url.password = password;
+      const login = createPool(url.href);
+      expect((await login.query('SELECT current_user AS name')).rows).toEqual([{ name: role }]);
+      await login.end();
+      expect(statements.join()).toContain(`ALTER ROLE`);
+      expect(statements.join()).not.toContain(password);
+    } finally {
+      await pool.query(`DROP ROLE ${role}`);
       await pool.end();
       await database.drop();
     }
