@@ -54,9 +54,20 @@ export type ChainReport = {
   transfers: number;
   /** Recorded, but not part of a block yet. */
   waiting: number;
+  /** Sealed, but not found among the published ones. Absent when nothing was compared. */
+  unpublished?: number;
   /** The first sign that something was changed behind the ledger's back. */
   problem?: string;
 };
+
+export type VerifyOptions = {
+  published?: PublishedBlocks | undefined;
+  pageSize?: number;
+  now?: Date;
+};
+
+/** Longer than the relay takes to publish a block when all is well. */
+const PUBLISHED_WITHIN_MS = 5 * 60_000;
 
 /**
  * Works out every hash again from the transfers as they are now, and stops at the first block that does not match.
@@ -64,12 +75,12 @@ export type ChainReport = {
  */
 export async function verifyChain(
   chain: ChainReader,
-  published?: PublishedBlocks,
-  pageSize = 20,
+  { published, pageSize = 20, now = new Date() }: VerifyOptions = {},
 ): Promise<ChainReport> {
   const { waiting, missing } = await chain.countUnsealed();
   const publishedHashes = await published?.hashesByHeight();
-  const report = { blocks: 0, transfers: 0, waiting };
+  const report: ChainReport = { blocks: 0, transfers: 0, waiting };
+  let unpublished = 0;
   let previousHash = NO_BLOCK;
 
   for (;;) {
@@ -82,7 +93,12 @@ export async function verifyChain(
       if (block.transferCount !== transfers.length || block.hash !== hashBlock(block, transfers)) {
         return broken('does not match its transfers');
       }
-      if ((publishedHashes?.get(height) ?? block.hash) !== block.hash) {
+      if (publishedHashes && !publishedHashes.has(height)) {
+        // Nothing outside the database vouches for this block.
+        const age = now.getTime() - block.sealedAt.getTime();
+        if (age > PUBLISHED_WITHIN_MS) return broken('was never published');
+        unpublished++;
+      } else if (publishedHashes && publishedHashes.get(height) !== block.hash) {
         return broken('is not the block that was published');
       }
       previousHash = block.hash;
@@ -92,7 +108,9 @@ export async function verifyChain(
     if (page.length < pageSize) break;
   }
 
-  const lastPublished = Math.max(0, ...(publishedHashes?.keys() ?? []));
+  if (publishedHashes) report.unpublished = unpublished;
+  let lastPublished = 0;
+  for (const height of publishedHashes?.keys() ?? []) lastPublished = Math.max(lastPublished, height);
   if (lastPublished > report.blocks) {
     return { ...report, problem: `Block ${report.blocks + 1} was published, but is missing` };
   }

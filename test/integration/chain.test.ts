@@ -93,7 +93,7 @@ describe('chain in PostgreSQL', () => {
     await sealAll(chain);
 
     expect(await verifyChain(chain)).not.toHaveProperty('problem');
-    expect(await verifyChain(chain, { hashesByHeight: async () => hashes })).toMatchObject({
+    expect(await verifyChain(chain, { published: { hashesByHeight: async () => hashes } })).toMatchObject({
       problem: 'Block 1 is not the block that was published',
     });
   });
