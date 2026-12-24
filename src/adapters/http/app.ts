@@ -5,6 +5,7 @@ import { ConsoleLogger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { httpModule, type LedgerPorts } from './http.module.ts';
+import { isForgeable } from './same-origin.ts';
 
 /** What is worth recording about a request. It leaves out anything a client wrote, except the id it chose. */
 export type RequestSummary = {
@@ -28,6 +29,10 @@ export async function buildApp(
     .getInstance()
     .addHook('onRequest', async (request, reply) => {
       reply.header('x-request-id', request.id);
+      if (!isForgeable(request.method, request.headers)) return;
+      return reply
+        .status(403)
+        .send({ error: 'cross_origin_request', message: 'Only pages of this site can change the ledger' });
     })
     .addHook('onResponse', async (request, reply) => {
       onAnswered({
@@ -39,6 +44,8 @@ export async function buildApp(
       });
     });
   return NestFactory.create<NestFastifyApplication>(httpModule(ports), adapter, {
+    // Fastify reads JSON by itself. Nest would add a parser for HTML forms.
+    bodyParser: false,
     logger: logger ? new ConsoleLogger({ json: true }) : false,
     abortOnError: false,
   });
