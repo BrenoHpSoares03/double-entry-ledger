@@ -1,6 +1,7 @@
 locals {
   users = ["ledger_app", "ledger_relay", "ledger_sealer", "ledger_monitor"]
   # Raise this to give every user a new password. Then run the migration task, and restart the services.
+  # Do the same if an apply stopped while it was writing the secrets below, because the next one has new passwords.
   passwords_version = 1
 }
 
@@ -36,6 +37,8 @@ resource "aws_secretsmanager_secret" "role_passwords" {
 }
 
 resource "aws_secretsmanager_secret_version" "role_passwords" {
+  # Written last, with the others, instead of long before the database is ready.
+  depends_on               = [aws_secretsmanager_secret_version.database_url]
   secret_id                = aws_secretsmanager_secret.role_passwords.id
   secret_string_wo_version = local.passwords_version
   secret_string_wo         = jsonencode({ for user in local.users : user => ephemeral.random_password.user[user].result })

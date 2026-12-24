@@ -15,8 +15,9 @@ resource "aws_lb_target_group" "api" {
   target_type = "ip"
   port        = 3000
   protocol    = "HTTP"
+  # Not /health/ready: ECS replaces a task that fails this check, and new tasks do not bring a database back.
   health_check {
-    path     = "/health/ready"
+    path     = "/health/live"
     interval = 10
   }
 }

@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # Actions are pinned to a commit, because a tag can be moved to other code. This keeps them up to date.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: monthly }
+    groups: { npm: { patterns: ["*"] } }
