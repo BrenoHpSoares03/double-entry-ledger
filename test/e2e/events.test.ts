@@ -108,7 +108,7 @@ describe('events from the running system', () => {
       await compose('up', '--detach', '--no-recreate', '--wait', 'kafka');
     }
 
-    expect(answers.map(({ status }) => status)).toEqual(Array(200).fill(201));
+    expect(answers.filter(({ status }) => status !== 201)).toEqual([]);
     const ids = answers.map(({ body }) => body.id);
     const events = await openLog().waitFor(ids);
     expect(events.map(({ data }) => data.transferId).toSorted()).toEqual(ids.toSorted());

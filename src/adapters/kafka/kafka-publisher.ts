@@ -3,6 +3,9 @@ import type { EventMessage } from '../../application/events.ts';
 import type { EventPublisher } from '../../application/ports.ts';
 import type { KafkaConnection } from './topics.ts';
 
+/** Kafka refuses a batch above 1 MB. This leaves room for keys and headers. */
+const MAX_BATCH_BYTES = 500_000;
+
 type StringProducer = Producer<string, string, string, string>;
 
 export class KafkaPublisher implements EventPublisher {
@@ -36,7 +39,9 @@ export class KafkaPublisher implements EventPublisher {
       this.#deadlineMs,
     );
     try {
-      await Promise.race([producer.send({ messages }), deadline.promise]);
+      for (const batch of batchesOf(messages)) {
+        await Promise.race([producer.send({ messages: batch }), deadline.promise]);
+      }
     } catch (error) {
       // Its connections and sequence numbers are in doubt now, so the next attempt starts with a new one.
       this.#producer = undefined;
@@ -68,4 +73,20 @@ export class KafkaPublisher implements EventPublisher {
       idempotent: true,
     });
   }
+}
+
+/** Splits messages, in order, so that a backlog of large ones still fits in what Kafka accepts at once. */
+function batchesOf<Message extends { value: string }>(messages: Message[]): Message[][] {
+  const batches: Message[][] = [[]];
+  let bytes = 0;
+  for (const message of messages) {
+    const size = Buffer.byteLength(message.value);
+    if (bytes + size > MAX_BATCH_BYTES && bytes > 0) {
+      batches.push([]);
+      bytes = 0;
+    }
+    batches.at(-1)?.push(message);
+    bytes += size;
+  }
+  return batches;
 }

@@ -10,6 +10,7 @@ x-service: &service
   restart: unless-stopped
   # Rotated, so that logs cannot fill the disk.
   logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+  security_opt: ["no-new-privileges:true"]
 
 x-node: &node
   <<: *service
@@ -20,7 +21,6 @@ x-node: &node
   mem_limit: 256m
   read_only: true
   cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
 
 services:
   postgres:
@@ -102,6 +102,7 @@ services:
     <<: *service
     image: apache/kafka:4.1.1
     restart: "no"
+    mem_limit: 512m
     command:
       - sh
       - -c

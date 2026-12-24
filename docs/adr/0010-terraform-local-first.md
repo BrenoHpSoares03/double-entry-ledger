@@ -24,7 +24,7 @@ In the AWS design:
   [on one list](../../infra/aws/network.tf).
 - A transfer is confirmed when a second zone has it, and an event when two of three brokers have it. While the database
   changes zones the ledger refuses writes, instead of accepting one that it could lose.
-- Everything is encrypted at rest and in transit. The database and Kafka refuse connections without TLS.
+- Everything is encrypted at rest. The load balancer, the database and Kafka refuse connections without TLS.
 - Each process gets only its own database user. Its code has no AWS permission.
 - Passwords never reach Terraform's state, because they are created as ephemeral, write-only values.
 
@@ -36,6 +36,8 @@ Four findings of the scanner are ignored, each with the reason next to the resou
   test runs against both.
 - A plan does not prove that AWS accepts the design. Permissions, quotas and real start-up order would only show in
   a first deployment.
+- Between the load balancer and the API, requests travel without TLS inside the private network. Encrypting that
+  stretch needs a certificate in each container.
 - Kafka accepts any client that its security group lets in. Signing in with AWS roles is the next step, and needs a
   library that signs the client's tokens.
 - The alarms for AWS watch disks, processors and errors. The ones about money live in Grafana, and would need a managed

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { type AddressInfo, connect, createServer, type Socket } from 'node:net';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/adapters/http/app.ts';
 import { createPool } from '../../src/adapters/postgres/pool.ts';
@@ -113,11 +115,54 @@ describe('when PostgreSQL misbehaves', () => {
     expect([read.statusCode, ready.statusCode, live.statusCode]).toEqual([503, 503, 200]);
   });
 
-  it('answers 503 when the database cannot be reached', async () => {
-    const unreachable = createPool('postgres://nobody:nothing@127.0.0.1:1/none');
+  it.each(['127.0.0.1:1', 'no-such-host.invalid'])('answers 503 when %s cannot be reached', async (host) => {
+    const unreachable = createPool(`postgres://nobody:nothing@${host}/none`);
     await expect(
       pay(ledgerOn(unreachable).transactions, { from: randomUUID(), to: randomUUID(), amount: 1n }),
     ).rejects.toMatchObject({ name: 'LedgerUnavailable' });
     await unreachable.end();
   });
+
+  it('gives up on a database that stops answering without closing the connection', async () => {
+    const ana = await fundedAccount(ledger, 2n);
+    const bruno = await fundedAccount(ledger, 0n);
+    const network = await networkTo(appUrl);
+    const cutOff = createPool(network.url, { max: 1, statementTimeoutMs: 100 });
+    const { transactions } = ledgerOn(cutOff);
+    try {
+      await pay(transactions, { from: ana, to: bruno, amount: 1n });
+      network.freeze();
+      await expect(pay(transactions, { from: ana, to: bruno, amount: 1n })).rejects.toMatchObject({
+        name: 'LedgerUnavailable',
+      });
+      expect(cutOff.totalCount).toBe(0);
+    } finally {
+      network.close();
+      await cutOff.end();
+    }
+  });
 });
+
+/** A path to the database that can go silent, as when a machine loses its network. */
+async function networkTo(database: string) {
+  const { hostname, port } = new URL(database);
+  const sockets: Socket[] = [];
+  const proxy = createServer((client) => {
+    const server = connect(Number(port), hostname);
+    client.pipe(server).pipe(client);
+    for (const socket of [client, server]) sockets.push(socket.on('error', () => {}));
+  }).listen(0, '127.0.0.1');
+  await once(proxy, 'listening');
+  const url = new URL(database);
+  url.host = `127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+  return {
+    url: url.href,
+    freeze: () => {
+      for (const socket of sockets) socket.unpipe().pause();
+    },
+    close: () => {
+      for (const socket of sockets) socket.destroy();
+      proxy.close();
+    },
+  };
+}

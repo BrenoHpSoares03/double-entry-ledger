@@ -31,7 +31,7 @@ export function chainSpecs(ledger: Ledger, chain: ChainWriter & ChainReader, out
     expect(blocks.flatMap(({ transfers }) => transfers.map(({ id }) => id)).slice(1)).toEqual(ids);
     expect(blocks[1]?.block.previousHash).toBe(blocks[0]?.block.hash);
     expect(blocks[2]?.block.previousHash).toBe(blocks[1]?.block.hash);
-    expect(await verifyChain(chain, undefined, 2)).toEqual({ blocks: 3, transfers: 5, waiting: 0 });
+    expect(await verifyChain(chain, { pageSize: 2 })).toEqual({ blocks: 3, transfers: 5, waiting: 0 });
   });
 
   it('announces the hash of each block', async () => {

@@ -45,6 +45,14 @@ run "money_survives_the_loss_of_a_zone" {
   }
 }
 
+run "a_database_outage_does_not_restart_the_api" {
+  command = plan
+  assert {
+    condition     = aws_lb_target_group.api.health_check[0].path == "/health/live"
+    error_message = "The load balancer must only check the process, or ECS replaces every task while the database fails over."
+  }
+}
+
 run "nothing_is_open_to_the_internet" {
   command = plan
   assert {

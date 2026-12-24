@@ -136,6 +136,59 @@ export function httpSpecs(ledger: Ledger): void {
     expect(response.statusCode).toBe(400);
   });
 
+  it.each([
+    ['a character that PostgreSQL cannot store', 'An\u0000a'],
+    ['half of a character', 'Ana \ud83d'],
+  ])('rejects text with %s', async (_name, text) => {
+    const account = await post('/accounts', { name: text, currency: 'BRL' });
+    const payment = { description: text, entries: [] };
+    expect([account.statusCode, (await transfer(payment)).statusCode]).toEqual([400, 400]);
+    expect((await transfer(payment)).json().issues).toContainEqual(
+      expect.objectContaining({ path: 'description' }),
+    );
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['another site', { 'sec-fetch-site': 'cross-site' }],
+    ['another subdomain', { 'sec-fetch-site': 'same-site' }],
+    ['another site, in an old browser', { origin: 'https://evil.example', host: 'ledger.example' }],
+    ['a page without an origin', { origin: 'null', host: 'ledger.example' }],
+  ])('refuses to reverse a transfer from a page of %s', async (_name, headers) => {
+    const ana = await fundedAccount(ledger, 300n);
+    const bruno = await fundedAccount(ledger, 0n);
+    const { id } = (await transfer(payment(ana, bruno, '300'))).json();
+
+    const response = await post(`/transfers/${id}/reversal`, undefined, headers);
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ error: 'cross_origin_request' });
+    expect(await get(`/accounts/${bruno}`)).toMatchObject({ balance: '300' });
+  });
+
+  it.each<Record<string, string>>([
+    { 'sec-fetch-site': 'same-origin' },
+    { 'sec-fetch-site': 'none' },
+    { origin: 'https://ledger.example', host: 'ledger.example' },
+  ])('accepts a request from its own origin: %o', async (headers) => {
+    expect((await post('/accounts', { name: 'Ana', currency: 'BRL' }, headers)).statusCode).toBe(201);
+  });
+
+  it('lets another site link to a page that only reads', async () => {
+    const response = await app.inject({ url: '/health/live', headers: { 'sec-fetch-site': 'cross-site' } });
+    expect(response.statusCode).toBe(200);
+  });
+
+  it('does not read a form as if it were JSON', async () => {
+    const form = { 'content-type': 'application/x-www-form-urlencoded' };
+    const response = await app.inject({
+      method: 'POST',
+      url: '/accounts',
+      headers: form,
+      payload: 'name=Ana&currency=BRL',
+    });
+    expect(response.statusCode).toBe(415);
+  });
+
   it('requires an idempotency key', async () => {
     const response = await post('/transfers', payment(randomUUID(), randomUUID(), '1'));
     expect(response.statusCode).toBe(400);

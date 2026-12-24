@@ -15,6 +15,7 @@ const ALLOWED: Record<string, string[]> = {
     'application',
     'adapters/postgres',
     'pg',
+    'node:crypto',
     'node:fs/promises',
     'node:timers/promises',
   ],

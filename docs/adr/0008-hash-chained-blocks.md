@@ -21,7 +21,8 @@ breaks its block, and hiding that means sealing every later block again.
   messages forever.
 
 `npm run verify` works out every hash again and names the first block that does not match. It also compares the
-blocks with the hashes in Kafka, where the first hash published for a block is the one that counts.
+blocks with the hashes in Kafka, where the first hash published for a block is the one that counts. A block that is
+more than five minutes old and has no hash in Kafka is reported too.
 
 ## Consequences
 

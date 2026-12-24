@@ -68,14 +68,43 @@ describe('verifying a chain that was tampered with', () => {
     const [first, second, third] = blocks;
 
     const rewritten = publishedAs([[3, 'the original hash']]);
-    expect(await verifyChain(chainOf([first, second, third]), rewritten)).toMatchObject({
+    expect(await verifyChain(chainOf([first, second, third]), { published: rewritten })).toMatchObject({
       problem: 'Block 3 is not the block that was published',
     });
     const longer = publishedAs([[3, third.block.hash]]);
-    expect(await verifyChain(chainOf([first, second]), longer)).toMatchObject({
+    expect(await verifyChain(chainOf([first, second]), { published: longer })).toMatchObject({
       problem: 'Block 3 was published, but is missing',
     });
-    expect(await verifyChain(chainOf([first, second, third]), longer)).not.toHaveProperty('problem');
+    expect(await verifyChain(chainOf([first, second, third]), { published: longer })).not.toHaveProperty(
+      'problem',
+    );
+  });
+
+  it('counts the blocks that were not published yet, and finds one that waited for too long', async () => {
+    const [first, second, third] = blocks;
+    const published = { hashesByHeight: async () => new Map([[1, first.block.hash]]) };
+    const chain = chainOf([first, second, third]);
+
+    const soon = new Date(second.block.sealedAt.getTime() + 60_000);
+    expect(await verifyChain(chain, { published, now: soon })).toEqual({
+      blocks: 3,
+      transfers: 6,
+      waiting: 0,
+      unpublished: 2,
+    });
+    const late = new Date(second.block.sealedAt.getTime() + 10 * 60_000);
+    expect(await verifyChain(chain, { published, now: late })).toMatchObject({
+      blocks: 1,
+      problem: 'Block 2 was never published',
+    });
+  });
+
+  it('compares a chain with a very long published history', async () => {
+    const hashes = new Map(Array.from({ length: 200_000 }, (_, i) => [i + 1, 'hash']));
+    const published = { hashesByHeight: async () => hashes };
+    expect(await verifyChain(chainOf([]), { published })).toMatchObject({
+      problem: 'Block 1 was published, but is missing',
+    });
   });
 
   it('finds transfers that never reached the queue', async () => {

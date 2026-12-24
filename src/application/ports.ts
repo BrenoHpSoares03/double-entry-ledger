@@ -87,7 +87,7 @@ export interface PublishedBlocks {
   hashesByHeight(): Promise<Map<number, string>>;
 }
 
-/** The ledger could not answer in time. Repeating the request with the same key is safe. */
+/** The ledger could not answer in time. Repeating a transfer with the same key is safe. */
 export class LedgerUnavailable extends Error {
   constructor(cause: unknown) {
     super('The ledger is temporarily unavailable', { cause });

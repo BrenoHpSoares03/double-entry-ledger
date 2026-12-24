@@ -32,13 +32,18 @@ export class ErrorFilter implements ExceptionFilter {
       reply
         .status(503)
         .header('retry-after', '1')
-        .send({ error: 'unavailable', message: `${error.message}. Repeat the request with the same key.` });
+        .send({
+          error: 'unavailable',
+          message: `${error.message}. A transfer can be repeated safely with the same key.`,
+        });
     } else {
       const status = statusOf(error);
       if (status < 500) {
         reply.status(status).send({ error: 'invalid_request', message: (error as Error).message });
       } else {
-        this.#logger.error(error);
+        // The other fields of a PostgreSQL error can quote what the client wrote.
+        const { message, code, constraint, stack } = error as Error & { code?: string; constraint?: string };
+        this.#logger.error({ message, code, constraint, stack });
         reply.status(500).send({ error: 'internal_error', message: 'Something went wrong' });
       }
     }
