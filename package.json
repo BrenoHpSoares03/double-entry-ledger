@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "A double-entry ledger API that keeps balances exact under concurrent and repeated requests.",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.18"

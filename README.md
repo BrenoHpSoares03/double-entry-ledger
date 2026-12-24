@@ -49,7 +49,7 @@ Amounts are strings of minor units, such as cents, because JSON numbers lose pre
 
 | Endpoint                                   | What it does                                                       |
 | ------------------------------------------ | ------------------------------------------------------------------ |
-| `POST /accounts`                           | Opens an account                                                   |
+| `POST /accounts`                           | Opens an account. A repeated request opens another one             |
 | `GET /accounts/:id`                        | Shows an account and its balance                                   |
 | `GET /accounts/:id/entries?limit=&before=` | Lists entries, newest first                                        |
 | `POST /transfers`                          | Moves money. Needs an `Idempotency-Key` header                     |
@@ -188,7 +188,8 @@ terraform -chdir=infra/aws test
 ```
 
 To run it on one server, use [docker-compose.prod.yml](docker-compose.prod.yml) behind a reverse proxy that adds HTTPS and
-a password. It limits memory and logs, makes the containers read-only, and opens ports only to the proxy.
+a password. It limits memory and logs, runs the ledger's own containers read-only and without privileges, and opens
+ports only to the proxy.
 
 ## Develop
 
@@ -221,4 +222,9 @@ do not drift from the real database.
 
 ## Not included
 
-There is no authentication. Run the API behind a gateway that handles it.
+There is no authentication. Run the API behind a gateway that handles it. If that gateway asks a browser for a password,
+the API still refuses changes requested by pages of [other sites](src/adapters/http/same-origin.ts).
+
+## License
+
+[MIT](LICENSE)
