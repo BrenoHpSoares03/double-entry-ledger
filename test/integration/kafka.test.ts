@@ -42,6 +42,29 @@ it('delivers events to Kafka with their key, id and content', async () => {
   expect(received.toSorted(byId)).toEqual(events.toSorted(byId));
 });
 
+it('delivers a backlog of large transfers, which together are more than Kafka takes at once', async () => {
+  const topic = `test-${randomUUID()}`;
+  const admin = new Admin({ clientId: 'test', bootstrapBrokers: brokers });
+  await admin.createTopics({ topics: [topic], partitions: 1, replicas: 1 });
+  const publisher = new KafkaPublisher(kafka, { TransferPosted: topic });
+
+  await publisher.publish(
+    Array.from({ length: 500 }, (_, i) => ({
+      id: randomUUID(),
+      type: 'TransferPosted',
+      key: `${i}`,
+      payload: { entries: 'x'.repeat(10_000) },
+    })),
+  );
+  await publisher.close();
+
+  const consumer = new Consumer({ clientId: 'test', groupId: topic, bootstrapBrokers: brokers });
+  expect((await consumer.listOffsets({ topics: [topic] })).get(topic)).toEqual([500n]);
+  await consumer.close(true);
+  await admin.deleteTopics({ topics: [topic] });
+  await admin.close();
+});
+
 it('rejects when Kafka cannot be reached, so the events stay in the outbox', async () => {
   const publisher = new KafkaPublisher(
     { brokers: ['127.0.0.1:1'], tls: false },

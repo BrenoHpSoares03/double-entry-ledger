@@ -20,6 +20,9 @@ const DEFAULTS = {
   statementTimeoutMs: 5_000,
 };
 
+/** What the pg driver says when a query runs into `query_timeout`. */
+export const NO_ANSWER = 'Query read timeout';
+
 export function createPool(connectionString: string, options: Partial<PoolOptions> = {}): Pool {
   const { ca, max, acquireTimeoutMs, lockTimeoutMs, statementTimeoutMs }: PoolOptions = {
     ...DEFAULTS,
@@ -32,6 +35,9 @@ export function createPool(connectionString: string, options: Partial<PoolOption
     connectionTimeoutMillis: acquireTimeoutMs,
     lock_timeout: lockTimeoutMs,
     statement_timeout: statementTimeoutMs,
+    // A server that vanished cannot cancel anything, so the client also stops waiting. Zero means no limit in both.
+    query_timeout: statementTimeoutMs && statementTimeoutMs + 1_000,
+    keepAlive: true,
     idle_in_transaction_session_timeout: 10_000,
   });
 }
@@ -56,8 +62,10 @@ export async function withTransaction<T>(
   } catch (error) {
     // A query on a lost connection fails with a generic error; the loss itself says what happened.
     const cause = broken ?? error;
+    // The query may still be running, so nothing else can use this connection.
+    if ((error as Error).message === NO_ANSWER) broken = error as Error;
     // If even the rollback fails, drop the connection instead of returning it to the pool.
-    await client.query('ROLLBACK').catch(onError);
+    if (!broken) await client.query('ROLLBACK').catch(onError);
     throw cause;
   } finally {
     client.off('error', onError);
