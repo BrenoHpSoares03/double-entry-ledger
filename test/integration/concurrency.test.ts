@@ -9,8 +9,15 @@ import { reverseTransfer } from '../../src/application/transfers.ts';
 import { appUrl } from '../database.ts';
 import { fundedAccount, ledgerOn, pay } from '../support.ts';
 
-// Every request queues for a connection at once, so waiting for one must not time out here.
-const pool = createPool(appUrl, { max: 30, acquireTimeoutMs: 30_000, lockTimeoutMs: 30_000 });
+// Every request queues at once for a connection and then for the same few accounts. On a slow disk that takes seconds,
+// so no wait may time out here. A statement that waits for a lock counts as running.
+const patience = 30_000;
+const pool = createPool(appUrl, {
+  max: 30,
+  acquireTimeoutMs: patience,
+  lockTimeoutMs: patience,
+  statementTimeoutMs: patience,
+});
 afterAll(() => pool.end());
 
 // Hundreds of requests fight over one account here, far more than the default number of attempts allows.
